@@ -134,6 +134,8 @@ mod retip;
 mod rotary_leave;
 // #7470: the radial stepdown's levels and air test.
 mod rotary_ladder;
+mod rotary_parallel_dense;
+mod rotary_parallel_ladder;
 pub mod ruling;
 pub mod stamp_link;
 mod stamp_slide;
@@ -172,3 +174,4 @@ pub use upright_tilt::{holder_tilt_refusal, upright_tilt, upright_touch};
 pub use rotary_flow::rotary_flow_over;
 pub use rotary_flow_ladder::{rotary_flow_held_level, rotary_flow_ladder, rotary_flow_levels, Levels};
 pub use rotary_ladder::{allowances, check_ladder, level_floors, Ladder, MAX_LEVELS};
+pub use rotary_parallel_ladder::{rotary_parallel_held_level, rotary_parallel_ladder, rotary_parallel_levels, ParallelJob};
