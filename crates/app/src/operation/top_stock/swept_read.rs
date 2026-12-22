@@ -1,20 +1,22 @@
-//! #7370: the region that the tool's disc sweeps along a plan, for the
-//! level read of the 2D arms in place of the plan's XY box. Provenance:
-//! our own design notes; the capsule of a chord grown by the tool radius
-//! is standard computational geometry. No vendor material.
+//! #7370: the capsules that the tool's disc sweeps along a plan, and the
+//! stock read under them, for the level read of the 2D arms in place of the
+//! plan's XY box. Provenance: our own design notes; the capsule of a chord
+//! grown by the tool radius is standard computational geometry. No vendor
+//! material.
 
-use super::{Point2, Region, Toolpath, arc_radii, rect, swept_bounds};
-use crate::cl::Move;
-use crate::machining2d::capsule_region;
+use super::{Point2, PriorCell, Toolpath, arc_radii};
+use crate::cl::{ArcPlane, Move};
+use crate::stock_sim::{Capsule, SweptTop};
 
-/// A plan with more moves than this is read over its box (the union of
-/// its capsules costs too much time; the box holds the sweep).
-const MAX_SWEPT_MOVES: usize = 4000;
+/// The path note when the sweep of a plan is too long to read, and stock
+/// over the Top stands in its box.
+pub(super) const BOX_READ_NOTE: &str = "Stock at start: the path is too long to read the stock along it, so the levels read the stock over \
+     the whole box of the path. A pass at Top Z can run in air";
 
 /// The capsules that hold the tool's disc of radius `r` along `mv` in XY:
 /// one for each chord, grown by the chord's sagitta on an XY arc. `None`
-/// for a vertical-plane arc, an arc with no radius, or a failed capsule.
-pub(super) fn chord_sweeps(mv: &Move, r: f64) -> Option<Vec<Region>> {
+/// for a vertical-plane arc and an arc with no radius.
+pub(super) fn chord_sweeps(mv: &Move, r: f64) -> Option<Vec<Capsule>> {
     let chords = mv.chords(0.01);
     let extra = match mv.arc {
         None => 0.000_001, // Include sub-micron segments collapsed by capsule_region.
@@ -27,36 +29,41 @@ pub(super) fn chord_sweeps(mv: &Move, r: f64) -> Option<Vec<Region>> {
         }
         Some(_) => return None,
     };
-    if chords.is_empty() {
-        return None;
-    }
-    chords.into_iter().map(|(a, b)| capsule_region(a, b, r + extra).ok()).collect()
+    (!chords.is_empty()).then(|| chords.into_iter().map(|(a, b)| Capsule { a, b, r: r + extra }).collect())
 }
 
-/// The region that the tool's disc of radius `r` sweeps along `path`,
-/// clipped to `bounds`, the box of the same path ([`swept_bounds`]). A
-/// vertical-plane arc adds its own box. The box itself when the sweep
-/// cannot be built or the path is too long; `None` only when the box is
-/// no region.
-pub(super) fn swept_region(path: &Toolpath, r: f64, bounds: (Point2, Point2)) -> Option<Region> {
-    let boxed = rect(bounds)?;
-    if path.moves.len() > MAX_SWEPT_MOVES {
-        return Some(boxed);
+/// The capsule of a vertical-plane arc: its whole circle along its own
+/// axis, at the middle of its travel across it, grown by half that travel.
+fn upright_arc_sweep(mv: &Move, r: f64) -> Option<Capsule> {
+    let arc = mv.arc?;
+    let rad = arc_radii(mv)?.0;
+    let (lo, hi) = (arc.center.x - rad, arc.center.x + rad);
+    let across = |from: f64, to: f64| ((from + to) * 0.5, r + (to - from).abs() * 0.5);
+    match arc.plane {
+        ArcPlane::Xy => None,
+        ArcPlane::Xz => {
+            let (y, r) = across(mv.from.y, mv.to.y);
+            Some(Capsule { a: Point2::new(lo, y), b: Point2::new(hi, y), r })
+        }
+        ArcPlane::Yz => {
+            let (x, r) = across(mv.from.x, mv.to.x);
+            Some(Capsule { a: Point2::new(x, lo), b: Point2::new(x, hi), r })
+        }
     }
-    let mut loops = Vec::new();
+}
+
+/// The highest stock that the tool's disc of radius `r` can meet along
+/// `path`, rapids included, on the grid the program ahead leaves.
+pub(super) fn sweep_top(path: &Toolpath, r: f64, prior: &mut PriorCell) -> SweptTop {
+    let mut capsules = Vec::with_capacity(path.moves.len());
     for mv in &path.moves {
-        let parts = match chord_sweeps(mv, r) {
-            Some(caps) => caps,
-            None if mv.arc.is_some_and(|a| !a.plane.is_xy()) => {
-                match swept_bounds(&Toolpath::new(vec![*mv]), r).ok().and_then(rect) {
-                    Some(b) => vec![b],
-                    None => return Some(boxed),
-                }
-            }
-            None => return Some(boxed),
-        };
-        loops.extend(parts.iter().flat_map(|p| p.loops().iter().cloned()));
+        match chord_sweeps(mv, r) {
+            Some(chords) => capsules.extend(chords),
+            None => match upright_arc_sweep(mv, r) {
+                Some(c) => capsules.push(c),
+                None => return SweptTop::NoReading,
+            },
+        }
     }
-    let swept = Region::union_all(loops).and_then(|u| u.intersect(&boxed));
-    Some(swept.ok().filter(|s| !s.is_empty()).unwrap_or(boxed))
+    prior.swept_top(&capsules)
 }

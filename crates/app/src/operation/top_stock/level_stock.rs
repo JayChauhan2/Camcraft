@@ -11,10 +11,11 @@ mod band_read;
 mod air_pass;
 #[path = "swept_read.rs"]
 mod swept_read;
-use swept_read::swept_region;
+use swept_read::{BOX_READ_NOTE, sweep_top};
 pub use air_pass::AIR_PASS_NOTE;
+use crate::approach::Approach;
 use crate::cl::{ArcPlane, Move, Toolpath};
-use crate::stock_sim::{LevelTop, Unproven};
+use crate::stock_sim::{LevelTop, SweptTop, Unproven};
 
 /// What one generation knows about its stock, read once before the arms.
 pub(in crate::operation) struct LevelStock<'a> {
@@ -103,35 +104,11 @@ impl LevelStock<'_> {
         Some(prior.level_top(self.top, || super::regional_top(region, stock), region, doubt))
     }
 
-    /// [`Self::level`] laid over one ladder: a read top replaces
-    /// `stock_top` (levels only - never a motion height), and an
-    /// unproven read pushes its note to `notes`. True when `stock_top`
-    /// changed.
-    pub fn lay(&self, region: &Region, prior: &mut PriorCell, stock_top: &mut Option<f64>, notes: &mut Vec<String>) -> bool {
-        if !self.upright {
-            // A tilted plane reads no grid; its frame's stock top says if
-            // stock stands over the Top, and the job's reason is the note.
-            if let (Some(why), Some(top), Some(z)) = (&self.doubt, self.top, *stock_top)
-                && z > top + super::Z_TOL
-            {
-                notes.push(why.note(z));
-            }
-            return false;
-        }
-        match self.level(region, prior) {
-            // Not a `min`: a box can read higher than the arm's own top, and
-            // a higher top only keeps (or adds) the level at Top.
-            Some(LevelTop::Read(z)) if *stock_top != Some(z) => {
-                *stock_top = Some(z);
-                true
-            }
-            // The note names the top the ladder keeps.
-            Some(LevelTop::Raw(z, why)) => {
-                notes.push(why.note(stock_top.unwrap_or(z)));
-                false
-            }
-            Some(_) => false,
-            None => false,
+    /// A tilted plane reads no grid: its frame's stock top says if stock
+    /// stands over the Top, and the job's reason is the note.
+    fn tilted_note(&self, raw: Option<f64>, notes: &mut Vec<String>) {
+        if let Some(why) = self.doubt.clone() {
+            self.keep_raw_note(raw, why, notes);
         }
     }
 
@@ -144,21 +121,48 @@ impl LevelStock<'_> {
     }
 }
 
+/// The stock top that a read lays over the ladder of a plan.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::operation) struct LaidTop {
+    /// The top that sets the levels ([`Approach::stock_top`]).
+    pub stock_top: Option<f64>,
+    /// #7370: the read over the box of the path, for the level link Auto
+    /// ([`Approach::stay_down_top`]): the choice that it made before the
+    /// levels read the sweep. A lead-out can cut under stock beside the
+    /// levels' own path, so a lower level top never makes it stay down.
+    pub stay_down_top: Option<f64>,
+}
+
+impl LaidTop {
+    /// One top for the levels and the link.
+    pub fn of(stock_top: Option<f64>) -> Self {
+        Self { stock_top, stay_down_top: None }
+    }
+
+    /// Only levels and the link take it - never a motion height.
+    pub fn lay(self, approach: &mut Approach) {
+        (approach.stock_top, approach.stay_down_top) = (self.stock_top, self.stay_down_top);
+    }
+}
+
 impl LevelStock<'_> {
-    /// #6555 (S2): the level read and the replan of one arm. Reads over
-    /// the sweep of `first` (planned with `raw`; #7370, not its box); when
+    /// #6555 (S2): the level read and the replan of one arm. The box of
+    /// `first` (planned with `raw`) is read first. #7370: where stock over
+    /// the Top stands in it, the read follows the sweep of `first`. When
     /// the read lays a new top, `plan` plans again with it. That plan is
-    /// kept only when its sweep lies inside the sweep of `first`, or a read
-    /// over both sweeps gives the same top (an entry can reach further from
-    /// a lower first level). Otherwise `None` and a `Stock at start:` note:
-    /// the arm keeps `first` and `raw`. `None` too when nothing is laid.
+    /// kept only when its own sweep meets no stock over that top and over
+    /// the Top (an entry can reach further from a lower first level).
+    /// Otherwise `None` and a `Stock at start:` note: the arm keeps
+    /// `first` and `raw`. `None` too when nothing is laid. `plan` runs a
+    /// second time when the box of its first answer reads higher: the link
+    /// then takes `raw`, as it did when that plan was refused.
     pub fn reread<T, E>(
         &self,
         prior: &mut PriorCell,
         notes: &mut Vec<String>,
         raw: Option<f64>,
         first: &Toolpath,
-        plan: impl FnOnce(Option<f64>, &mut PriorCell) -> Result<T, E>,
+        mut plan: impl FnMut(LaidTop, &mut PriorCell) -> Result<T, E>,
         path_of: impl Fn(&T) -> &Toolpath,
     ) -> Result<Option<T>, E> {
         if !self.may_read(prior) {
@@ -171,37 +175,78 @@ impl LevelStock<'_> {
                 return Ok(None);
             }
         };
-        let Some(region) = swept_region(first, self.tool_r, a) else {
+        let Some(region) = rect(a) else {
             self.keep_raw_note(raw, Unproven::IncompleteCover, notes);
             return Ok(None);
         };
-        let mut laid = raw;
-        if !self.lay(&region, prior, &mut laid, notes) {
+        if !self.upright {
+            self.tilted_note(raw, notes);
             return Ok(None);
         }
-        let again = plan(laid, prior)?;
-        let b = match swept_bounds(path_of(&again), self.tool_r) {
-            Ok(bounds) => bounds,
-            Err(why) => {
-                self.keep_raw_note(raw.or(laid), why, notes);
-                return Ok(None);
+        let top = self.top.unwrap_or(f64::NEG_INFINITY);
+        let (z, boxed) = match self.level(&region, prior) {
+            // No stock over the Top in the box: none on the path.
+            Some(LevelTop::Read(z)) if z <= top => (z, z),
+            Some(LevelTop::Read(z)) => match sweep_top(first, self.tool_r, prior) {
+                SweptTop::Top(s) => (s.min(z), z),
+                SweptTop::NoReading => (z, z),
+                SweptTop::TooLong => {
+                    if z > top + super::Z_TOL {
+                        notes.push(BOX_READ_NOTE.to_owned());
+                    }
+                    (z, z)
+                }
+            },
+            // A cell with no reading beside the path does not hide the path.
+            Some(LevelTop::Raw(z, why)) => match sweep_top(first, self.tool_r, prior) {
+                SweptTop::Top(s) if why == Unproven::IncompleteCover => (s.min(z), raw.unwrap_or(z)),
+                _ => {
+                    // The note names the top the ladder keeps.
+                    notes.push(why.note(raw.unwrap_or(z)));
+                    return Ok(None);
+                }
+            },
+            Some(LevelTop::Clear) | None => return Ok(None),
+        };
+        if raw == Some(z) {
+            return Ok(None);
+        }
+        let mut link = boxed;
+        let mut again = plan(LaidTop { stock_top: Some(z), stay_down_top: Some(link) }, prior)?;
+        let ceiling = raw.unwrap_or(f64::INFINITY);
+        loop {
+            let b = match swept_bounds(path_of(&again), self.tool_r) {
+                Ok(bounds) => bounds,
+                Err(why) => {
+                    self.keep_raw_note(raw.or(Some(z)), why, notes);
+                    return Ok(None);
+                }
+            };
+            let inside = a.0.x <= b.0.x && a.0.y <= b.0.y && b.1.x <= a.1.x && b.1.y <= a.1.y;
+            if inside && boxed <= top {
+                return Ok(Some(again));
             }
-        };
-        let Some(second) = swept_region(path_of(&again), self.tool_r, b) else {
-            self.keep_raw_note(raw.or(laid), Unproven::IncompleteCover, notes);
+            let both = (Point2::new(a.0.x.min(b.0.x), a.0.y.min(b.0.y)), Point2::new(a.1.x.max(b.1.x), a.1.y.max(b.1.y)));
+            let wide = if inside { Some(LevelTop::Read(boxed)) } else { rect(both).and_then(|u| self.level(&u, prior)) };
+            // The box of both plans reads another top than the link took.
+            if link < ceiling && wide != Some(LevelTop::Read(link)) {
+                link = ceiling;
+                again = plan(LaidTop { stock_top: Some(z), stay_down_top: Some(link) }, prior)?;
+                continue;
+            }
+            // Stock up to the Top is under the first level: it adds none.
+            let kept = z.max(top);
+            let why = match (sweep_top(path_of(&again), self.tool_r, prior), wide) {
+                (SweptTop::Top(s), _) if s <= kept => return Ok(Some(again)),
+                (SweptTop::Top(_), _) => Unproven::ReplanReachesStock,
+                (_, Some(LevelTop::Read(w))) if w <= kept => return Ok(Some(again)),
+                (_, Some(LevelTop::Read(_))) => Unproven::ReplanReachesStock,
+                (_, Some(LevelTop::Raw(_, why))) => why,
+                _ => Unproven::IncompleteCover,
+            };
+            self.keep_raw_note(raw.or(Some(z)), why, notes);
             return Ok(None);
-        };
-        if second.difference(&region).is_ok_and(|out| out.is_empty()) {
-            return Ok(Some(again));
         }
-        let why = match region.union(&second).ok().and_then(|u| self.level(&u, prior)) {
-            Some(LevelTop::Read(z)) if Some(z) == laid => return Ok(Some(again)),
-            Some(LevelTop::Read(z)) if Some(z) > laid => Unproven::ReplanReachesStock,
-            Some(LevelTop::Raw(_, why)) => why,
-            _ => Unproven::IncompleteCover,
-        };
-        self.keep_raw_note(raw.or(laid), why, notes);
-        Ok(None)
     }
 }
 

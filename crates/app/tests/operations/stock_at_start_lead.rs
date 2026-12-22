@@ -1,5 +1,5 @@
 //! #6555 (S2) with #7205: picked 2D Contour rings read the stock at the
-//! start over the band or box of their plan. The band proof includes
+//! start over the band or the sweep of their plan. The band proof includes
 //! each lead, including any sweep into stock outside the band.
 //! Provenance: original synthetic block (the fixture of
 //! `stock_at_start_levels`).
@@ -9,6 +9,9 @@
 use super::*;
 use camcraft_app::links::Link;
 use camcraft_app::operation::AIR_PASS_NOTE;
+
+#[path = "stock_at_start_link.rs"]
+mod link;
 
 fn ring_after_band(part: Mesh, lead: Lead) -> ClPath {
     linked_ring_after_band(part, lead, Link::Clearance)
