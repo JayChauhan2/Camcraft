@@ -13,7 +13,7 @@ mod air_pass;
 mod swept_read;
 use swept_read::{BOX_READ_NOTE, sweep_top};
 pub use air_pass::AIR_PASS_NOTE;
-use crate::approach::Approach;
+use crate::links::Approach;
 use crate::cl::{ArcPlane, Move, Toolpath};
 use crate::stock_sim::{LevelTop, SweptTop, Unproven};
 
