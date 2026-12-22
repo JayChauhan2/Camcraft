@@ -130,8 +130,11 @@ fn a_ramp_ring_in_the_cleared_band_has_no_air_level_at_top() {
         let head: Vec<_> = path.moves.iter().take(14).map(|m| (m.kind, m.from, m.to)).collect();
         assert_eq!((levels(&path), air_pass_notes(&path)), (vec![36.0], 0), "{level:?}: {:?} {head:?}", path.notes);
         assert!(reach_past_wall(&path) < 7.0, "{level:?}: the sweep stays in the band: {}", reach_past_wall(&path));
-        let k = path.moves.iter().position(|m| m.to.z < 36.5 - 1e-6).expect("a descent under Top");
-        assert!(path.moves[k].to.x.hypot(path.moves[k].to.y) > 33.1, "{level:?}: the tool goes down on the lead: {head:?}");
+        // The ramp runs on the lead; the first flat cut on Z36 starts at the
+        // lead's start, off the wall, not at the wall.
+        let first = path.moves.iter().find(|m| m.kind == MoveKind::Feed && m.from.z == 36.0 && m.to.z == 36.0
+            && (m.from.x - m.to.x).hypot(m.from.y - m.to.y) > 1e-6).expect("a first cut on Z36");
+        assert!(first.from.x.hypot(first.from.y) > 33.1, "{level:?}: the first cut starts on the lead: {head:?}");
     }
     let plain = linked_ring_after_band(round_boss(), Lead::None, Link::Auto);
     assert_eq!((levels(&plain), air_pass_notes(&plain)), (vec![36.0], 0), "{:?}", plain.notes);
