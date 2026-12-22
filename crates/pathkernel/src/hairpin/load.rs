@@ -62,7 +62,7 @@ pub(super) fn over(before: &[Stroke], front: usize, moves: &[Move], input: &Hair
 
 #[cfg(test)]
 mod tests {
-    use super::super::strokes_for_retry;
+    use super::super::{final_plan_load, strokes_for_retry};
     use super::*;
     use crate::Point2;
 
@@ -122,5 +122,24 @@ mod tests {
         assert!((on_biarc - 1.0).abs() < 1.0e-6, "the new-material point lies on the dropped biarc, got {q:?}");
         assert_eq!(view[0].moves().last().map(Move::kind), Some(MoveKind::Biarc), "only the stroke the retry follows loses its biarc");
         assert_ne!(view[1].moves().last().map(Move::kind), Some(MoveKind::Biarc));
+    }
+
+    /// The final-plan reading of #8003: a cut of a later front far from every path of the earlier
+    /// fronts takes more new material than the limit, and the reading finds the point. A cut on
+    /// the earlier path reads no point.
+    #[test]
+    fn the_final_plan_reading_finds_a_point_above_the_limit() {
+        let input = HairpinInput::new(1.6, 0.001).unwrap();
+        let early = stroke(vec![Move::new(MoveKind::Cut, arc(0.0, 0.0, 0.0, 0.5))]);
+        let far = Stroke { front: 1, ..stroke(vec![Move::new(MoveKind::Cut, arc(100.0, 0.0, 0.0, 0.5))]) };
+        let found = final_plan_load(&[early, far], &input);
+        assert!(found.is_some(), "a cut 100 mm from the earlier path is above the limit; the reading found {found:?}");
+        let near = Stroke { front: 1, ..stroke(vec![Move::new(MoveKind::Cut, arc(0.0, 0.0, 0.0, 0.5))]) };
+        let plan = [
+            stroke(vec![Move::new(MoveKind::Cut, arc(0.0, 0.0, 0.0, 0.5))]),
+            near,
+        ];
+        let none = final_plan_load(&plan, &input);
+        assert!(none.is_none(), "a cut on the earlier path reads no new material; the reading found {none:?}");
     }
 }

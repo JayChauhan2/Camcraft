@@ -284,8 +284,7 @@ pub fn hairpin(r: &KernelRegion, field: &DistanceField, order: &BranchOrder, inp
                 && [HAIRPIN_NO_ROOM, HAIRPIN_UNCUT, HAIRPIN_LOAD].contains(&e.reason())
             {
                 // The reading uses a copy. The stored biarc stays until the retry succeeds, and is dropped below.
-                let view = strokes_for_retry(&strokes, i);
-                result = fit::stroke(&ctx, fit::Job { s0: 0.0, ..job }, &view);
+                result = retry_fit(&ctx, fit::Job { s0: 0.0, ..job }, &strokes, i);
                 if let (Ok(_), Some(prev)) = (&result, strokes.get_mut(i)) {
                     if prev.moves.last().is_some_and(|m| m.kind == MoveKind::Biarc) {
                         prev.moves.pop();
@@ -320,6 +319,16 @@ pub fn hairpin(r: &KernelRegion, field: &DistanceField, order: &BranchOrder, inp
             });
         }
     }
+    // The reading of the final plan (#7939 "Done means", #8003): every stroke of the plan is read
+    // one time against the strokes of the earlier fronts as the plan keeps them, so no reading of
+    // the plan counts a biarc that a later retry dropped.
+    if let Some(q) = final_plan_load(&strokes, input) {
+        return Err(
+            Refusal::new(Stage::Hairpin, HAIRPIN_LOAD)
+                .at(q)
+                .fix("take a smaller step or another first front, or plan this pocket with another strategy"),
+        );
+    }
     strokes.sort_by_key(|s| (s.rank, s.front));
     Ok(Verdict::Done { out: HairpinPlan { strokes }, fallbacks: Vec::new(), notes })
 }
@@ -333,4 +342,20 @@ fn strokes_for_retry(strokes: &[Stroke], prev: usize) -> Vec<Stroke> {
         stroke.moves.pop();
     }
     view
+}
+
+/// The reading of the final plan (#8003): the first point of a move of the plan that takes more
+/// new material than the depth limit over the strokes of the earlier fronts as the plan keeps
+/// them. The plan is the strokes the retry loop leaves, so a biarc a later retry dropped is not
+/// in it and no reading counts a path the plan will not keep (#7939).
+fn final_plan_load(strokes: &[Stroke], input: &HairpinInput) -> Option<Point2> {
+    strokes.iter().find_map(|s| load::over(strokes, s.front, &s.moves, input))
+}
+
+/// The retry of the stroke after `prev` (#8003): the view that drops the biarc of `prev`, then
+/// the fit over the view. One helper so that the use of the view in the retry is one named call
+/// and a test pins the helper itself.
+fn retry_fit(ctx: &fit::Ctx, job: fit::Job, strokes: &[Stroke], prev: usize) -> Result<fit::Done, Refusal> {
+    let view = strokes_for_retry(strokes, prev);
+    fit::stroke(ctx, job, &view)
 }

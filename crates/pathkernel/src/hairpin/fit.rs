@@ -190,6 +190,7 @@ pub(super) fn stroke(ctx: &Ctx, job: Job, before: &[Stroke]) -> Result<Done, Ref
 
 #[cfg(test)]
 mod tests {
+    use super::super::retry_fit;
     use super::*;
     use crate::distance::{DistInput, distance_field};
     use crate::entry::{EntryChoice, EntryKind, MaterialChoice, seed};
@@ -214,5 +215,38 @@ mod tests {
     fn a_stroke_that_leaves_more_than_the_limit_of_its_front_uncut_is_refused_by_name() {
         assert_eq!(from(12.0), Ok(()));
         assert_eq!(from(14.0), Err(HAIRPIN_UNCUT));
+    }
+
+    /// The retry helper of #8003: it fits the job over the view that drops the biarc of the
+    /// stored stroke, and it keeps the stored strokes. The front 0 reads no new material, so the
+    /// result is the plain fit.
+    #[test]
+    fn the_retry_helper_fits_over_the_view_and_keeps_the_stored_strokes() {
+        let circle: Vec<Point2> = (0..720).map(|i| f64::from(i) * PI / 360.0).map(|a| Point2::new(25.0 * a.cos(), 25.0 * a.sin())).collect();
+        let bounds = Bounds::new(None, Region::empty(), 0.0, -10.0).unwrap();
+        let sel = Selection::face(circle, vec![]).unwrap();
+        let r = region(&sel, MaterialSide::Inside, &bounds, WorkPlane::setup_xy(-4.0).unwrap(), ToolShape::disc(4.0, 0.0, false, 20.0).unwrap(), 0.2).unwrap();
+        let e = EntryChoice::new(EntryKind::Helix, 1.0, vec![]).unwrap().with_material(MaterialChoice::new(3.0, Some(3.0)).unwrap());
+        let s = seed(&r, &e.with_pick(Point2::new(0.0, 0.0)).unwrap()).unwrap();
+        let field = distance_field(&r, &s, &DistInput::new(1.6, 12.0, 0.001).unwrap()).unwrap().out().unwrap().clone();
+        let run = Run::new(&field.fronts()[0].branches()[0]).unwrap();
+        let input = HairpinInput::new(1.6, 0.001).unwrap();
+        let ctx = Ctx::new(r.planar().unwrap().center(), &field, &input);
+        let stored = vec![Stroke {
+            front: 0,
+            branch: 0,
+            rank: 0,
+            rho: 12.0,
+            diameter: 5.0,
+            moves: vec![
+                Move::new(MoveKind::Cut, Arc2::new(Point2::new(0.0, 0.0), 1.0, 0.0, 0.5)),
+                Move::new(MoveKind::Biarc, Arc2::new(Point2::new(10.0, 0.0), 1.0, 0.0, 0.5)),
+            ],
+            join: None,
+        }];
+        let before = stored.clone();
+        let result = retry_fit(&ctx, Job { run: &run, rho: 12.0, next: None, s0: 12.0, front: 0 }, &stored, 0);
+        assert!(result.is_ok(), "the retry helper must fit the job of the front-0 fixture");
+        assert_eq!(stored, before, "the helper must keep the stored strokes; the view is a copy");
     }
 }
