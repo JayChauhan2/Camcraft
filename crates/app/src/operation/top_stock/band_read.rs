@@ -33,7 +33,7 @@ impl LevelStock<'_> {
     fn band_covers_sweep(&self, path: &Toolpath, band: &Region, prior: &mut PriorCell, top: f64) -> bool {
         !path.moves.is_empty() && path.moves.iter().all(|mv| {
             // A vertical-plane arc or an arc with no radius has no sweep to prove.
-            let Some(sweeps) = chord_sweeps(mv, self.tool_r) else {
+            let Some(sweeps) = chord_sweeps(mv, self.tool_r, std::f64::consts::TAU) else {
                 return false;
             };
             sweeps.into_iter().all(|c| {

@@ -115,4 +115,6 @@ fn a_long_adaptive_plan_reads_its_sweep() {
     assert_eq!(at_top, 0, "no pass at Top Z44");
     assert!(path.moves.iter().any(|m| m.kind == MoveKind::Feed && m.from.z == 40.0 && m.to.z == 40.0), "the first level is Z40");
     assert!(no_note(&path.notes), "{:?}", path.notes);
+    // A fitted arc is long and flat: its few chords stand near it.
+    assert!(path.moves.iter().any(|m| m.arc.is_some()), "the plan holds fitted arcs");
 }

@@ -4,8 +4,11 @@
 //! grown by the tool radius is standard computational geometry. No vendor
 //! material.
 
+use std::f64::consts::TAU;
+
 use super::{Point2, PriorCell, Toolpath, arc_radii};
 use crate::cl::{ArcPlane, Move};
+use crate::geometry::Point3;
 use crate::stock_sim::{Capsule, SweptTop};
 
 /// The path note when the sweep of a plan is too long to read, and stock
@@ -14,22 +17,32 @@ pub(super) const BOX_READ_NOTE: &str = "Stock at start: the path is too long to 
      the whole box of the path. A pass at Top Z can run in air";
 
 /// The capsules that hold the tool's disc of radius `r` along `mv` in XY:
-/// one for each chord, grown by the chord's sagitta on an XY arc. `None`
-/// for a vertical-plane arc and an arc with no radius.
-pub(super) fn chord_sweeps(mv: &Move, r: f64) -> Option<Vec<Capsule>> {
+/// one for each chord, grown by the chord's sagitta on an XY arc that
+/// turns by `turn` or less. `None` for a vertical-plane arc and an arc
+/// with no radius.
+pub(super) fn chord_sweeps(mv: &Move, r: f64, turn: f64) -> Option<Vec<Capsule>> {
     let chords = mv.chords(0.01);
     let extra = match mv.arc {
         None => 0.000_001, // Include sub-micron segments collapsed by capsule_region.
         Some(arc) if arc.plane.is_xy() => {
             let (radius, mismatch) = arc_radii(mv)?;
-            // Each chord spans at most a full turn / chord count.
-            // Bound its actual sagitta even if tessellation was capped.
-            let half_angle = std::f64::consts::PI / chords.len() as f64;
+            // The chords span equal angles. Bound the actual sagitta even
+            // if tessellation was capped.
+            let half_angle = turn * 0.5 / chords.len() as f64;
             radius * (2.0 * (half_angle * 0.5).sin().powi(2)) + 2.0 * mismatch + 0.000_001
         }
         Some(_) => return None,
     };
     (!chords.is_empty()).then(|| chords.into_iter().map(|(a, b)| Capsule { a, b, r: r + extra }).collect())
+}
+
+/// The angle that an XY arc turns by, in its own direction. A full turn for
+/// an arc that ends where it starts, and for a move that is no arc.
+fn arc_turn(mv: &Move) -> f64 {
+    let Some(arc) = mv.arc else { return TAU };
+    let angle = |p: Point3| (p.y - arc.center.y).atan2(p.x - arc.center.x);
+    let forward = if arc.ccw { angle(mv.to) - angle(mv.from) } else { angle(mv.from) - angle(mv.to) }.rem_euclid(TAU);
+    if forward > 1e-9 { forward } else { TAU }
 }
 
 /// The capsule of a vertical-plane arc: its whole circle along its own
@@ -57,7 +70,7 @@ fn upright_arc_sweep(mv: &Move, r: f64) -> Option<Capsule> {
 pub(super) fn sweep_top(path: &Toolpath, r: f64, prior: &mut PriorCell) -> SweptTop {
     let mut capsules = Vec::with_capacity(path.moves.len());
     for mv in &path.moves {
-        match chord_sweeps(mv, r) {
+        match chord_sweeps(mv, r, arc_turn(mv)) {
             Some(chords) => capsules.extend(chords),
             None => match upright_arc_sweep(mv, r) {
                 Some(c) => capsules.push(c),
@@ -67,3 +80,7 @@ pub(super) fn sweep_top(path: &Toolpath, r: f64, prior: &mut PriorCell) -> Swept
     }
     prior.swept_top(&capsules)
 }
+
+#[cfg(test)]
+#[path = "swept_read_tests.rs"]
+mod tests;
