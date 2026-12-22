@@ -1,7 +1,7 @@
 //! #6555 (S2): one reader of the stock at the start of an operation for the 2D depth ladders - the carried top (#1559), the lowered top (#5641) and the level read with its named reason - in place of three generator macros; our own design notes, no vendor material consulted.
 
 use super::super::drill_prior::PriorCell;
-use super::super::{Loop, Point2, Region, Triangle};
+use super::super::{Loop, OpParams, Point2, Region, Triangle};
 #[cfg(test)]
 #[path = "level_stock_tests.rs"]
 mod tests;
@@ -13,7 +13,8 @@ mod air_pass;
 mod swept_read;
 use swept_read::{BOX_READ_NOTE, sweep_top};
 pub use air_pass::AIR_PASS_NOTE;
-use crate::links::Approach;
+use crate::links::{Approach, Link};
+use crate::machining3d::Entry3D;
 use crate::cl::{ArcPlane, Move, Toolpath};
 use crate::stock_sim::{LevelTop, SweptTop, Unproven};
 
@@ -35,6 +36,18 @@ pub(in crate::operation) struct LevelStock<'a> {
     /// Why the program ahead cannot be read, set by the job only when a
     /// cutting operation is ahead ([`Unproven`]).
     pub doubt: Option<Unproven>,
+    /// #7370: the levels may read the stock along the plan ([`reads_along`]);
+    /// `false` keeps the read over its box.
+    pub along: bool,
+}
+
+/// #7370: whether the levels of `params` may read the stock along the plan.
+/// A 2D Contour that can stay down and goes down on an arc keeps the box
+/// read: that arc bulges past the ring, into stock that the level over it
+/// left, so it must not follow a first level that cuts.
+pub(in crate::operation) fn reads_along(params: &OpParams) -> bool {
+    !matches!(params, OpParams::Contour { entry, links, .. }
+        if matches!(links.level, Link::Auto | Link::KeepDown) && links.arm(*entry) == Entry3D::Arc)
 }
 
 impl LevelStock<'_> {
@@ -112,6 +125,11 @@ impl LevelStock<'_> {
         }
     }
 
+    /// The stock along `path`; no reading where the box read must stand.
+    fn sweep(&self, path: &Toolpath, prior: &mut PriorCell) -> SweptTop {
+        if self.along { sweep_top(path, self.tool_r, prior) } else { SweptTop::NoReading }
+    }
+
     fn keep_raw_note(&self, raw: Option<f64>, why: Unproven, notes: &mut Vec<String>) {
         if let (Some(top), Some(z)) = (self.top, raw)
             && z > top + super::Z_TOL
@@ -187,7 +205,7 @@ impl LevelStock<'_> {
         let (z, boxed) = match self.level(&region, prior) {
             // No stock over the Top in the box: none on the path.
             Some(LevelTop::Read(z)) if z <= top => (z, z),
-            Some(LevelTop::Read(z)) => match sweep_top(first, self.tool_r, prior) {
+            Some(LevelTop::Read(z)) => match self.sweep(first, prior) {
                 SweptTop::Top(s) => (s.min(z), z),
                 SweptTop::NoReading => (z, z),
                 SweptTop::TooLong => {
@@ -198,7 +216,7 @@ impl LevelStock<'_> {
                 }
             },
             // A cell with no reading beside the path does not hide the path.
-            Some(LevelTop::Raw(z, why)) => match sweep_top(first, self.tool_r, prior) {
+            Some(LevelTop::Raw(z, why)) => match self.sweep(first, prior) {
                 SweptTop::Top(s) if why == Unproven::IncompleteCover => (s.min(z), raw.unwrap_or(z)),
                 _ => {
                     // The note names the top the ladder keeps.
@@ -236,7 +254,7 @@ impl LevelStock<'_> {
             }
             // Stock up to the Top is under the first level: it adds none.
             let kept = z.max(top);
-            let why = match (sweep_top(path_of(&again), self.tool_r, prior), wide) {
+            let why = match (self.sweep(path_of(&again), prior), wide) {
                 (SweptTop::Top(s), _) if s <= kept => return Ok(Some(again)),
                 (SweptTop::Top(_), _) => Unproven::ReplanReachesStock,
                 (_, Some(LevelTop::Read(w))) if w <= kept => return Ok(Some(again)),

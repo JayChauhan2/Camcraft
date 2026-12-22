@@ -60,7 +60,7 @@ fn a_replan_past_the_first_box_is_kept_only_when_a_read_over_both_agrees() {
     let (stock, mut prior) = fixture(true);
     let ls = LevelStock {
         upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true,
-        top: Some(36.5), tool_r: 3.0, doubt: None,
+        top: Some(36.5), tool_r: 3.0, doubt: None, along: true,
     };
     let first = feed_to(10.0); // box X-3..13: all cut to Z36.5
     let run = |prior: &mut PriorCell, to: f64, notes: &mut Vec<String>| {
@@ -102,7 +102,7 @@ fn an_unbounded_arc_is_named_in_both_plans() {
     let (stock, mut prior) = fixture(false);
     let ls = LevelStock {
         upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true,
-        top: Some(36.5), tool_r: 3.0, doubt: None,
+        top: Some(36.5), tool_r: 3.0, doubt: None, along: true,
     };
     let plain = feed_to(10.0);
     let mut broken = plain.clone();
@@ -120,7 +120,7 @@ fn a_clear_band_cannot_drop_the_level_when_either_sweep_reaches_stock() {
     let (stock, mut prior) = fixture(true);
     let ls = LevelStock {
         upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true,
-        top: Some(36.5), tool_r: 3.0, doubt: None,
+        top: Some(36.5), tool_r: 3.0, doubt: None, along: true,
     };
     let band = rect((Point2::new(-4.0, -4.0), Point2::new(13.0, 4.0))).expect("band");
     assert_eq!(ls.remaining(&band, &mut prior), Some(36.5));
@@ -138,7 +138,7 @@ fn a_clear_band_cannot_drop_the_level_when_only_a_rapid_link_reaches_stock() {
     let (stock, mut prior) = fixture(true);
     let ls = LevelStock {
         upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true,
-        top: Some(36.5), tool_r: 3.0, doubt: None,
+        top: Some(36.5), tool_r: 3.0, doubt: None, along: true,
     };
     let band = rect((Point2::new(-4.0, -4.0), Point2::new(14.0, 4.0))).expect("band");
     let mut b = PathBuilder::new(Point3::new(0.0, 0.0, 36.5));
@@ -164,7 +164,7 @@ fn a_clear_band_cannot_drop_the_level_when_an_arc_reaches_past_its_chord() {
     let mut prior = PriorCell::of_grids(Some(grid), None);
     let ls = LevelStock {
         upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true,
-        top: Some(36.5), tool_r: 0.1, doubt: None,
+        top: Some(36.5), tool_r: 0.1, doubt: None, along: true,
     };
     let chord_y = 0.99_f64.sqrt();
     let mut b = PathBuilder::new(Point3::new(0.1, chord_y, 36.5));
@@ -210,7 +210,7 @@ fn the_level_read_follows_the_sweep_not_its_box() {
         let (stock, mut prior) = standing_at(Point2::new(spot.0, spot.1));
         let ls = LevelStock {
             upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true,
-            top: Some(36.5), tool_r: 3.0, doubt: None,
+            top: Some(36.5), tool_r: 3.0, doubt: None, along: true,
         };
         let mut notes = Vec::new();
         let kept = ls.reread(&mut prior, &mut notes, Some(47.0), &path, |st, _| Ok::<_, ()>((st.stock_top, path.clone())), |p| &p.1)
@@ -245,7 +245,7 @@ fn an_air_pass_that_takes_the_lead_in_is_named() {
         let (stock, mut prior) = fixture(strip);
         let ls = LevelStock {
             upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true,
-            top: Some(36.5), tool_r: 3.0, doubt: None,
+            top: Some(36.5), tool_r: 3.0, doubt: None, along: true,
         };
         let note = ls.air_pass_note(&pass(to_x, retract), lead, &mut prior);
         assert_eq!(note.is_some(), noted, "strip {strip}, X{to_x}, retract {retract}, {lead:?}: {note:?}");
@@ -254,7 +254,7 @@ fn an_air_pass_that_takes_the_lead_in_is_named() {
 }
 
 fn reader(stock: &[Triangle], tool_r: f64) -> LevelStock<'_> {
-    LevelStock { upright: true, boxed: true, declared: Some(stock), part: stock, analytic: true, top: Some(36.5), tool_r, doubt: None }
+    LevelStock { upright: true, boxed: true, declared: Some(stock), part: stock, analytic: true, top: Some(36.5), tool_r, doubt: None, along: true }
 }
 
 /// #7370: an XZ and a YZ arc, each with travel across its plane, read the
@@ -302,7 +302,7 @@ fn a_path_over_the_limit_keeps_the_box_read_and_says_so() {
         (kept.map(|k| k.0), notes)
     };
     assert_eq!(read(2), (Some(Some(36.5)), Vec::new()), "a short path reads its sweep");
-    assert_eq!(read(1000), (None, vec![BOX_READ_NOTE.to_owned()]), "a long path keeps the box read");
+    assert_eq!(read(60_000), (None, vec![BOX_READ_NOTE.to_owned()]), "a long path keeps the box read");
 }
 
 /// #7370: stock up to the Top is under the first level. A replan that
@@ -349,5 +349,38 @@ fn the_link_takes_the_box_read_and_the_raw_top_past_it() {
             .expect("plans");
         assert!(got.is_some() && notes.is_empty(), "{first} to {second}: {notes:?}");
         assert_eq!(seen, links, "{first} to {second}");
+    }
+}
+
+/// #7370: a Contour that can stay down and goes down on an arc keeps the
+/// read over the box: its arc cuts past the ring.
+#[test]
+fn an_arc_descent_that_stays_down_keeps_the_box_read() {
+    use crate::operation::{OpType, seed_params};
+    for (level, entry, transition, along) in [
+        (Link::Auto, Entry3D::Arc, None, false),
+        (Link::KeepDown, Entry3D::Arc, None, false),
+        (Link::KeepDown, Entry3D::Plunge, Some(Entry3D::Arc), false),
+        (Link::Clearance, Entry3D::Arc, None, true),
+        (Link::KeepDown, Entry3D::Arc, Some(Entry3D::Plunge), true),
+        (Link::Auto, Entry3D::Ramp, None, true),
+    ] {
+        let mut p = seed_params(OpType::Contour.ordinal());
+        if let OpParams::Contour { entry: e, links, .. } = &mut p {
+            (*e, links.level, links.transition) = (entry, level, transition);
+        }
+        assert_eq!(reads_along(&p), along, "{level:?} {entry:?} {transition:?}");
+    }
+    assert!(reads_along(&seed_params(OpType::Adaptive2D.ordinal())));
+    let path = {
+        let mut b = PathBuilder::new(Point3::new(0.0, 0.0, 36.0));
+        b.push(MoveKind::Feed, Point3::new(16.0, 16.0, 36.0), Some(100.0));
+        b.finish()
+    };
+    let (stock, mut prior) = standing_at(Point2::new(18.75, -2.75));
+    for along in [true, false] {
+        let ls = LevelStock { along, ..reader(&stock, 3.0) };
+        let kept = ls.reread(&mut prior, &mut Vec::new(), Some(47.0), &path, |_, _| Ok::<_, ()>(path.clone()), |p| p).expect("plans");
+        assert_eq!(kept.is_some(), along, "stock at a corner of the box, along {along}");
     }
 }
