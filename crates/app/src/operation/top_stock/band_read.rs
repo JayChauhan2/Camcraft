@@ -1,8 +1,8 @@
 //! #7205 and #6555: the picked-ring band read, checked against the
 //! actual tool sweep in both plans. Provenance: our own design notes.
 
-use super::{LevelStock, PriorCell, Region, Toolpath, arc_radii};
-use crate::machining2d::capsule_region;
+use super::swept_read::chord_sweeps;
+use super::{LevelStock, PriorCell, Region, Toolpath};
 
 impl LevelStock<'_> {
     pub(in crate::operation) fn reread_rings<E>(
@@ -31,29 +31,15 @@ impl LevelStock<'_> {
 
     fn band_covers_sweep(&self, path: &Toolpath, band: &Region, prior: &mut PriorCell, top: f64) -> bool {
         !path.moves.is_empty() && path.moves.iter().all(|mv| {
-            let chords = mv.chords(0.01);
-            let extra = match mv.arc {
-                None => 0.000_001, // Include sub-micron segments collapsed by capsule_region.
-                Some(arc) if arc.plane.is_xy() => {
-                    let Some((radius, mismatch)) = arc_radii(mv) else {
-                        return false;
-                    };
-                    // Each chord spans at most a full turn / chord count.
-                    // Bound its actual sagitta even if tessellation was capped.
-                    let half_angle = std::f64::consts::PI / chords.len() as f64;
-                    radius * (2.0 * (half_angle * 0.5).sin().powi(2)) + 2.0 * mismatch + 0.000_001
-                }
-                Some(_) => return false,
+            // A vertical-plane arc, an arc with no radius or a failed
+            // capsule has no sweep to prove.
+            let Some(sweeps) = chord_sweeps(mv, self.tool_r) else {
+                return false;
             };
-            !chords.is_empty() && chords.into_iter().all(|(a, b)| {
-                let Ok(sweep) = capsule_region(a, b, self.tool_r + extra) else {
-                    return false;
-                };
-                match sweep.difference(band) {
-                    Ok(outside) if outside.is_empty() => true,
-                    Ok(_) => prior.lowered_top(f64::MAX, &sweep).is_some_and(|z| z <= top),
-                    Err(_) => false,
-                }
+            sweeps.into_iter().all(|sweep| match sweep.difference(band) {
+                Ok(outside) if outside.is_empty() => true,
+                Ok(_) => prior.lowered_top(f64::MAX, &sweep).is_some_and(|z| z <= top),
+                Err(_) => false,
             })
         })
     }

@@ -218,3 +218,37 @@ fn the_level_read_follows_the_sweep_not_its_box() {
         assert_eq!(kept.map(|k| k.0), drops.then_some(Some(36.5)), "standing cell at {spot:?}: {notes:?}");
     }
 }
+
+/// The air-pass note: a pass at Top over cut stock, then a descent with no
+/// retract, names the lost lead-in. No lead, a retract between them, or
+/// a pass that meets standing stock gives no note.
+#[test]
+fn an_air_pass_that_takes_the_lead_in_is_named() {
+    use crate::machining2d::Lead;
+    let pass = |to_x: f64, retract: bool| {
+        let mut b = PathBuilder::new(Point3::new(0.0, 0.0, 36.5));
+        b.push(MoveKind::Feed, Point3::new(to_x, 0.0, 36.5), Some(100.0));
+        if retract {
+            b.push(MoveKind::Rapid, Point3::new(to_x, 0.0, 40.0), None);
+        }
+        b.push(MoveKind::Feed, Point3::new(to_x, 0.0, 36.0), Some(100.0));
+        b.push(MoveKind::Feed, Point3::new(0.0, 0.0, 36.0), Some(100.0));
+        b.finish()
+    };
+    let lead = Lead::Linear { length: 5.0 };
+    for (strip, to_x, retract, lead, noted) in [
+        (false, 10.0, false, lead, true),
+        (false, 10.0, false, Lead::None, false),
+        (false, 10.0, true, lead, false),
+        (true, 18.0, false, lead, false),
+    ] {
+        let (stock, mut prior) = fixture(strip);
+        let ls = LevelStock {
+            upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true,
+            top: Some(36.5), tool_r: 3.0, doubt: None,
+        };
+        let note = ls.air_pass_note(&pass(to_x, retract), lead, &mut prior);
+        assert_eq!(note.is_some(), noted, "strip {strip}, X{to_x}, retract {retract}, {lead:?}: {note:?}");
+        assert!(note.is_none_or(|n| n.starts_with(AIR_PASS_NOTE)));
+    }
+}

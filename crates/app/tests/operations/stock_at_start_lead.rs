@@ -114,36 +114,6 @@ fn air_pass_notes(path: &ClPath) -> usize {
     path.notes.iter().filter(|n| n.starts_with(AIR_PASS_NOTE)).count()
 }
 
-/// A ramp entry uses the box proof. Its pass at Top runs in air. With a link
-/// that stays down the tool then goes down at the wall with no lead-in,
-/// and the path says so. With the link Clearance the next level has its own
-/// lead-in, and with no lead there is none to lose: no note.
-#[test]
-fn an_air_pass_that_takes_the_lead_in_is_named() {
-    let lead = Lead::Linear { length: 5.0 };
-    for (lead, level, noted) in [
-        (lead, Link::Auto, 1),
-        (lead, Link::KeepDown, 1),
-        (lead, Link::Clearance, 0),
-    ] {
-        let mut params = ring_params(0.0, lead, level);
-        if let OpParams::Contour { entry, links, .. } = &mut params {
-            *entry = Entry3D::Ramp;
-            links.transition = Some(Entry3D::Plunge);
-        }
-        let path = after_band(round_boss(), 4.0, params);
-        assert_eq!(levels(&path), vec![36.5, 36.0], "{lead:?} {level:?}");
-        assert_eq!(air_pass_notes(&path), noted, "{lead:?} {level:?}: {:?}", path.notes);
-        // The move that reaches the first cutting level, then the next one.
-        let k = path.moves.iter().position(|m| m.to.z < 36.5 - 1e-6).expect("a descent under Top");
-        let at = |m: &camcraft_app::cl::Move| m.to.x.hypot(m.to.y);
-        assert!((path.moves[k].from.z < 36.5 + 1e-6) == (level != Link::Clearance), "{level:?}: {:?}", path.moves[k]);
-        assert_eq!(at(&path.moves[k]) > 33.1, level == Link::Clearance, "{level:?}: only Clearance starts off the wall");
-    }
-    let plain = linked_ring_after_band(round_boss(), Lead::None, Link::Auto);
-    assert_eq!((levels(&plain), air_pass_notes(&plain)), (vec![36.0], 0), "{:?}", plain.notes);
-}
-
 /// #7370: a ramp entry takes the read over the plan, not the band proof.
 /// The sweep of the ring and of its 5 mm lead stays in the cleared band, so
 /// the stock at the corner of the plan's box (R50.9, Z47) keeps no level at
@@ -163,6 +133,8 @@ fn a_ramp_ring_in_the_cleared_band_has_no_air_level_at_top() {
         let k = path.moves.iter().position(|m| m.to.z < 36.5 - 1e-6).expect("a descent under Top");
         assert!(path.moves[k].to.x.hypot(path.moves[k].to.y) > 33.1, "{level:?}: the tool goes down on the lead: {head:?}");
     }
+    let plain = linked_ring_after_band(round_boss(), Lead::None, Link::Auto);
+    assert_eq!((levels(&plain), air_pass_notes(&plain)), (vec![36.0], 0), "{:?}", plain.notes);
 }
 
 /// The whole box of the block's ring with a lead of 2 mm is cleared, so it

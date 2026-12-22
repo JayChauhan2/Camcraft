@@ -9,6 +9,9 @@ mod tests;
 mod band_read;
 #[path = "air_pass.rs"]
 mod air_pass;
+#[path = "swept_read.rs"]
+mod swept_read;
+use swept_read::swept_region;
 pub use air_pass::AIR_PASS_NOTE;
 use crate::cl::{ArcPlane, Move, Toolpath};
 use crate::stock_sim::{LevelTop, Unproven};
@@ -143,11 +146,11 @@ impl LevelStock<'_> {
 
 impl LevelStock<'_> {
     /// #6555 (S2): the level read and the replan of one arm. Reads over
-    /// the box of `first` (planned with `raw`); when the read lays a new
-    /// top, `plan` plans again with it. That plan is kept only when its
-    /// box lies inside the box of `first`, or a read over the box of both
-    /// gives the same top (an entry can reach further from a lower first
-    /// level). Otherwise `None` and a `Stock at start:` note:
+    /// the sweep of `first` (planned with `raw`; #7370, not its box); when
+    /// the read lays a new top, `plan` plans again with it. That plan is
+    /// kept only when its sweep lies inside the sweep of `first`, or a read
+    /// over both sweeps gives the same top (an entry can reach further from
+    /// a lower first level). Otherwise `None` and a `Stock at start:` note:
     /// the arm keeps `first` and `raw`. `None` too when nothing is laid.
     pub fn reread<T, E>(
         &self,
@@ -168,7 +171,7 @@ impl LevelStock<'_> {
                 return Ok(None);
             }
         };
-        let Some(region) = rect(a) else {
+        let Some(region) = swept_region(first, self.tool_r, a) else {
             self.keep_raw_note(raw, Unproven::IncompleteCover, notes);
             return Ok(None);
         };
@@ -184,12 +187,14 @@ impl LevelStock<'_> {
                 return Ok(None);
             }
         };
-        let inside = a.0.x <= b.0.x && a.0.y <= b.0.y && b.1.x <= a.1.x && b.1.y <= a.1.y;
-        let both = (Point2::new(a.0.x.min(b.0.x), a.0.y.min(b.0.y)), Point2::new(a.1.x.max(b.1.x), a.1.y.max(b.1.y)));
-        if inside {
+        let Some(second) = swept_region(path_of(&again), self.tool_r, b) else {
+            self.keep_raw_note(raw.or(laid), Unproven::IncompleteCover, notes);
+            return Ok(None);
+        };
+        if second.difference(&region).is_ok_and(|out| out.is_empty()) {
             return Ok(Some(again));
         }
-        let why = match rect(both).and_then(|u| self.level(&u, prior)) {
+        let why = match region.union(&second).ok().and_then(|u| self.level(&u, prior)) {
             Some(LevelTop::Read(z)) if Some(z) == laid => return Ok(Some(again)),
             Some(LevelTop::Read(z)) if Some(z) > laid => Unproven::ReplanReachesStock,
             Some(LevelTop::Raw(_, why)) => why,
