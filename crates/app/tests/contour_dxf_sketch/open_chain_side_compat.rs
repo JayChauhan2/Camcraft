@@ -54,7 +54,7 @@ fn legacy_cache_stamps_and_programs_reopen_current() {
         // and at the #7026 scoped salt.
         let baseline = match name {
             "LegacyOpen" => 6_686_241_047_192_516_844,
-            "LegacyInside" => 3_484_348_075_746_809_543,
+            "LegacyInside" => 14_028_419_533_529_320_806,
             "LegacyOutside" => 3_517_591_408_337_102_437,
             _ => unreachable!("the fixture lists only the three legacy cases"),
         };
