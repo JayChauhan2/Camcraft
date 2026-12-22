@@ -182,3 +182,39 @@ fn a_clear_band_cannot_drop_the_level_when_an_arc_reaches_past_its_chord() {
     }).expect("plans");
     assert!(kept.is_none(), "the arc reaches standing stock past the chord, so the raw top must stand");
 }
+
+/// #7370: a 100 x 100 stock cut ahead to Z36.5, with one 0.5 mm cell at
+/// `spot` that stands at Z47.
+fn standing_at(spot: Point2) -> (Vec<Triangle>, PriorCell) {
+    let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, 47.0)).facets.to_vec();
+    let mut g = crate::stock_sim::Dexel::block(-50.0, -50.0, 50.0, 50.0, 36.5, 0.5).expect("grid");
+    let k = g.col(spot).expect("a cell");
+    g.set(k, 47.0);
+    (stock, PriorCell::of_grids(Some(g), None))
+}
+
+/// #7370: a diagonal feed from (0, 0) to (16, 16) with an R3 tool. Its box
+/// is X-3..19, Y-3..19. A standing cell at a corner or an edge of that box
+/// is off the sweep: the level at Top goes. A standing cell on the sweep,
+/// at its edge or well inside it, keeps the raw top.
+#[test]
+fn the_level_read_follows_the_sweep_not_its_box() {
+    let path = {
+        let mut b = PathBuilder::new(Point3::new(0.0, 0.0, 36.0));
+        b.push(MoveKind::Feed, Point3::new(16.0, 16.0, 36.0), Some(100.0));
+        b.finish()
+    };
+    let off = [(-2.75, 18.75), (18.75, -2.75), (-2.75, -2.75), (18.75, 18.75), (8.0, -2.75), (-2.75, 8.0), (18.75, 8.0), (8.0, 18.75)];
+    let on = [(8.0, 8.0), (5.0, 5.0), (10.05, 5.95), (5.95, 10.05), (-2.0, -0.5), (18.0, 16.5)];
+    for (spot, drops) in off.iter().map(|s| (s, true)).chain(on.iter().map(|s| (s, false))) {
+        let (stock, mut prior) = standing_at(Point2::new(spot.0, spot.1));
+        let ls = LevelStock {
+            upright: true, boxed: true, declared: Some(&stock), part: &stock, analytic: true,
+            top: Some(36.5), tool_r: 3.0, doubt: None,
+        };
+        let mut notes = Vec::new();
+        let kept = ls.reread(&mut prior, &mut notes, Some(47.0), &path, |st, _| Ok::<_, ()>((st, path.clone())), |p| &p.1)
+            .expect("plans");
+        assert_eq!(kept.map(|k| k.0), drops.then_some(Some(36.5)), "standing cell at {spot:?}: {notes:?}");
+    }
+}

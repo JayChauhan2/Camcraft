@@ -144,6 +144,27 @@ fn an_air_pass_that_takes_the_lead_in_is_named() {
     assert_eq!((levels(&plain), air_pass_notes(&plain)), (vec![36.0], 0), "{:?}", plain.notes);
 }
 
+/// #7370: a ramp entry takes the read over the plan, not the band proof.
+/// The sweep of the ring and of its 5 mm lead stays in the cleared band, so
+/// the stock at the corner of the plan's box (R50.9, Z47) keeps no level at
+/// Top. With each level link the first cut is on Z36 and has its lead-in.
+#[test]
+fn a_ramp_ring_in_the_cleared_band_has_no_air_level_at_top() {
+    for level in [Link::Auto, Link::KeepDown, Link::Clearance] {
+        let mut params = ring_params(0.0, Lead::Linear { length: 5.0 }, level);
+        if let OpParams::Contour { entry, links, .. } = &mut params {
+            *entry = Entry3D::Ramp;
+            links.transition = Some(Entry3D::Plunge);
+        }
+        let path = after_band(round_boss(), 4.0, params);
+        let head: Vec<_> = path.moves.iter().take(14).map(|m| (m.kind, m.from, m.to)).collect();
+        assert_eq!((levels(&path), air_pass_notes(&path)), (vec![36.0], 0), "{level:?}: {:?} {head:?}", path.notes);
+        assert!(reach_past_wall(&path) < 7.0, "{level:?}: the sweep stays in the band: {}", reach_past_wall(&path));
+        let k = path.moves.iter().position(|m| m.to.z < 36.5 - 1e-6).expect("a descent under Top");
+        assert!(path.moves[k].to.x.hypot(path.moves[k].to.y) > 33.1, "{level:?}: the tool goes down on the lead: {head:?}");
+    }
+}
+
 /// The whole box of the block's ring with a lead of 2 mm is cleared, so it
 /// has no pass at Top. A pass at Top that cuts the stock under a lead of
 /// 14 mm is no air pass.
