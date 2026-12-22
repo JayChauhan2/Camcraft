@@ -248,7 +248,7 @@ fn stamp_full(
         h.write(b"face-feed-height-stage-6549");
     }
     super::stamp_7498::write(params, &mut h); super::stamp_6594::write(world, src, params, &mut h); // #7498: the ladder's entry descent at the plunge feed; #6594: exact edge loops
-    super::failure::lost_salt(params, &mut h); super::stamp_7442::write(params, &mut h); super::stamp_7370::write(params, &mut h); // #7072: lost-coverage notes; #7442: the 2D Chamfer entry from its retract plane; #7370: the level read over the sweep
+    super::failure::lost_salt(params, &mut h); super::stamp_7442::write(params, &mut h); super::stamp_7370::write(world, op_name, setup, params, &mut h); // #7072: lost-coverage notes; #7442: the 2D Chamfer entry from its retract plane; #7370: the level read over the sweep
     // #3406: turning the part changes generation and verification,
     // including the axial Drill law. A mode edit invalidates the cache.
     if crate::part_in_spindle::of(world, setup).is_some() {
