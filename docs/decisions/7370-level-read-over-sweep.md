@@ -10,7 +10,7 @@
 
 **Air-pass note.** `Air pass at Top Z:` stays. It can still occur where only one move (a ramp, a link) meets standing stock and keeps the level at Top for the whole pass. Its integration pin used the box case of this issue, which now has no air pass; a unit pin of the note (`an_air_pass_that_takes_the_lead_in_is_named` in `level_stock_tests.rs`) replaces it.
 
-**Stamp.** The scoped salt `stamp_7370` makes the caches of the Contour, 2D Offset, 2D Adaptive and Circular operations read Stale once. A bump of `GENERATOR_OUTPUT_VERSION` would also stale every other operation, whose output does not change.
+**Stamp.** The scoped salt `stamp_7370` makes the caches of the Contour, 2D Offset, 2D Adaptive and Circular operations read Stale once, but only when an operation that cuts, or a carry, is ahead (`rest::prior_digest`). Without one the read does not run (`LevelStock::may_read`), so the output cannot change. A bump of `GENERATOR_OUTPUT_VERSION` would also stale every other operation, whose output does not change. The stamp pins of the legacy open-chain Contours (Inside and Outside have a cut ahead) and the stamp line of the router demo project (its 2D Contour has a Drill and a Pocket ahead) are captured again; the moves of the demo do not change.
 
 **Considered and dropped.**
 - A grid walk along each move (no polygon union): faster on long paths, but a second reader of the grid next to `lowered_top`, with its own cell rules.
