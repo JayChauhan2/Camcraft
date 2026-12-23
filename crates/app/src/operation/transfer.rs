@@ -123,6 +123,12 @@ pub fn problems(world: &World, name: &str, op_setup: Option<&str>, params: &OpPa
     if t.part_off.is_none() && let Some(from_name) = from.as_deref() {
         out.extend(part_ahead(world, name, from_name));
     }
+    // #7357 item 3: a transfer that states unload drops the piece to the catcher at its
+    // release, so the program is complete after it. Any operation behind it would generate
+    // and post cuts against nothing: refused at the door and in the gate alike.
+    if t.unload {
+        out.extend(unload_behind(world, name));
+    }
     let Some(machine) = machine else {
         out.push(format!("{name}: a transfer needs a machine with two work spindles; its setup has no machine mounted"));
         number_problems(name, t, &mut out);
@@ -167,6 +173,41 @@ pub fn problems(world: &World, name: &str, op_setup: Option<&str>, params: &OpPa
     // #4599 b3: the owned part-off cut meets the Part operation's rules.
     out.extend(super::transfer_cut::problems(name, t));
     out
+}
+
+/// #7357 item 3: the operations behind a transfer that states `unload`. The part drops to the
+/// catcher at the release, so the program is complete after the transfer: a stage two behind it
+/// would generate and post cuts against nothing. Mirrors `part_ahead` over the same order; a
+/// suppressed operation posts nothing and does not refuse.
+fn unload_behind(world: &World, name: &str) -> Option<String> {
+    let order = crate::setup::operation_order(world);
+    let Some(at) = order.iter().position(|(n, _)| n == name) else { return None };
+    order[at + 1..].iter().find_map(|(n, e)| {
+        crate::model::operation_of(world, e).filter(|o| !o.suppressed)?;
+        Some(format!(
+            "{name}: the transfer states unload - the part drops to the catcher at its release, and the operation '{n}' behind it would cut against nothing: delete '{n}', or turn unload off if the part stays on the machine"
+        ))
+    })
+}
+
+/// #7357 item 3: the first transfer of the document that states `unload`, refused as the reason
+/// a new operation cannot be made. The part drops to the catcher at its release: the program is
+/// complete after it, and a new operation is made behind it, cutting against nothing.
+pub fn unload_ahead(world: &World) -> Option<String> {
+    for (name, e) in crate::setup::operation_order(world) {
+        let Some(op) = crate::model::operation_of(world, &e) else { continue };
+        if op.suppressed {
+            continue;
+        }
+        if let OpParams::Transfer(t) = &op.params
+            && t.unload
+        {
+            return Some(format!(
+                "the transfer '{name}' states unload: the part drops to the catcher at its release, and the program is complete after it - a new operation behind it would cut against nothing"
+            ));
+        }
+    }
+    None
 }
 
 /// A transfer with no part-off cut of its own grips a part the giving chuck still holds (second

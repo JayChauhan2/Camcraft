@@ -171,7 +171,9 @@ fn the_project_file_keeps_the_cut_exactly() {
         kerf,
         ..cut()
     };
-    let t1 = TransferOp { part_off: Some(odd), ..transfer() };
+    // #7357 item 3: T1 keeps the part on the machine (`unload: false`); T2, the last
+    // operation, states the unload. Two unload transfers with work behind one refuse by name.
+    let t1 = TransferOp { part_off: Some(odd), unload: false, ..transfer() };
     h.execute(
         &world,
         CreateOperation::new(&world, "T1", "GT-0300", SrcRef::Entity("bar".into()), OpParams::Transfer(t1.clone()))

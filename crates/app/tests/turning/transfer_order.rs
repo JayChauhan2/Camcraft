@@ -3,11 +3,13 @@
 //! from the main spindle's part zero; a transfer with no cut of its own after a Part operation
 //! grips a piece that is already free.
 //!
-//! Gate map (#4599): covers camcraft_app::operation::transfer (problems: work offset, part ahead).
+//! Gate map (#4599): covers camcraft_app::operation::transfer (problems: work offset, part ahead,
+//! the unload refusal of #7357 item 3: an operation behind an unload transfer, and a new
+//! operation while one stands).
 //! Lane shape: all tests here run in seconds.
 
-use camcraft_app::commands::{GenerateOperation, SetSetupWorkOffset};
-use camcraft_app::operation::OpParams;
+use camcraft_app::commands::{CreateOperation, EditOperationParams, GenerateOperation, SetSetupWorkOffset};
+use camcraft_app::operation::{OpParams, SrcRef, TransferOp};
 
 use super::turning_transfer::{create, part_params, refusal, sub_lathe, transfer, two_stage_world};
 
@@ -39,7 +41,9 @@ fn a_transfer_without_a_cut_after_a_part_operation_is_refused_by_name() {
     let err = refusal(&world, transfer());
     assert!(err.contains("T1: the Part operation 'P1' ahead of it in setup 'Main' cuts the piece free"), "{err}");
     let (world, mut h) = two_stage_world();
-    create(&world, &mut h, "T1", OpParams::Transfer(transfer()));
+    // #7357 item 3 (changed by design): T1 keeps the part on the machine (`unload: false`), so a
+    // Part operation may stand behind it. An unload transfer may not: the pins below refuse one.
+    create(&world, &mut h, "T1", OpParams::Transfer(TransferOp { unload: false, ..transfer() }));
     create(&world, &mut h, "P1", part_params());
     h.execute(&world, camcraft_app::commands::ReorderOperation::new(&world, "P1", "T1", false).expect("P1 ahead"));
     for n in ["P1", "T1"] {
@@ -47,4 +51,33 @@ fn a_transfer_without_a_cut_after_a_part_operation_is_refused_by_name() {
     }
     let problems = camcraft_app::machine::check_document(&world, &sub_lathe()).expect("checks").problems;
     assert!(problems.iter().any(|p| p.starts_with("T1:") && p.contains("'P1' ahead of it")), "{problems:?}");
+}
+
+#[test]
+fn a_second_stage_after_an_unload_transfer_is_refused_by_name() {
+    // #7357 item 3: a transfer that states unload drops the part to the catcher at its release,
+    // so the program is complete after it. A new operation would be made behind it, cutting
+    // against nothing: refused at the creation door, not in the generator.
+    let (world, mut h) = two_stage_world();
+    create(&world, &mut h, "T1", OpParams::Transfer(transfer()));
+    let err = CreateOperation::new(&world, "P1", "GT-0300", SrcRef::Entity("bar".into()), part_params())
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    assert!(err.contains("T1") && err.contains("unload") && err.contains("catcher"), "{err}");
+}
+
+#[test]
+fn turning_unload_on_a_transfer_with_work_behind_it_is_refused_by_name() {
+    // #7357 item 3: the same refusal at the edit door. T1 starts as a transfer that keeps the
+    // part on the machine with P1 behind it; editing it to state unload would leave P1 cutting
+    // against the catcher.
+    let (world, mut h) = two_stage_world();
+    create(&world, &mut h, "T1", OpParams::Transfer(TransferOp { unload: false, ..transfer() }));
+    create(&world, &mut h, "P1", part_params());
+    let err = EditOperationParams::new(&world, "T1", OpParams::Transfer(transfer()))
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    assert!(err.contains("T1") && err.contains("'P1'") && err.contains("unload") && err.contains("catcher"), "{err}");
 }

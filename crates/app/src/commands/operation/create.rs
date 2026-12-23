@@ -208,6 +208,13 @@ impl CreateOperation {
         area_gate(world, setup.as_deref(), &src, &params)?;
         // #4599 b2: a transfer's setups, spindles and numbers, by name.
         crate::operation::transfer::door(world, name, setup.as_deref(), &params).map_err(CommandError::Invalid)?;
+        // #7357 item 3: a new operation lands behind every existing operation,
+        // so a transfer that states unload (the part drops to the catcher)
+        // already made the program complete. Refused at the door (AGENTS.md:
+        // validate early), not in the generator.
+        if let Some(why) = crate::operation::transfer::unload_ahead(world) {
+            return Err(CommandError::Invalid(why));
+        }
         let (reordered, order) = append_position(world, setup.as_deref())?;
         // #869: a new op starts on its machine's default coolant - Air on
         // a machine whose only coolant is an air blast, Flood elsewhere -
@@ -311,6 +318,11 @@ impl PasteOperation {
         wire_gate(world, context, &operation.tool, &operation.params)?;
         area_gate(world, context, &operation.src, &operation.params)?;
         crate::operation::transfer::door(world, name, context, &operation.params).map_err(CommandError::Invalid)?;
+        // #7357 item 3: a pasted operation lands behind every existing
+        // operation too, so the same unload refusal applies at the paste door.
+        if let Some(why) = crate::operation::transfer::unload_ahead(world) {
+            return Err(CommandError::Invalid(why));
+        }
         operation.stamp = None;
 
         let (reordered, order) = append_position(world, context)?;

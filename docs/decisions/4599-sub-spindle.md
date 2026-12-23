@@ -625,3 +625,34 @@ the next one, and this PR stays mergeable.
 **Dropped:** building the step list in this PR (days of work, its own effort issue, and the
 merge would wait for it); holding the transfer words until #8441 lands (the fixed order is the
 designed, pinned behaviour of this PR, and #8441 changes the format, not the refusal laws).
+
+## 19. A transfer that states unload ends the program (#7357 item 3)
+
+**Chosen:** two checks refuse work behind a transfer that states `unload`.
+
+- `unload_behind` (`crates/app/src/operation/transfer.rs`, inside `problems`): when the transfer
+  states unload, the first non-suppressed operation behind it in the document order is refused by
+  name. It runs before the machine check, so a document without a machine refuses it too, and the
+  program gate (`machine::check_document`) runs it alike: a hand-written file or a flipped
+  suppression is refused at post time.
+- `unload_ahead` (same file, pub): the first non-suppressed transfer that states unload in the
+  document is the reason a new operation cannot be made. `CreateOperation` and `PasteOperation`
+  (`crates/app/src/commands/operation/create.rs`) call it after the transfer door: a new
+  operation lands behind every existing operation, so while one stands the program is complete.
+- The edit door refuses turning unload on with work behind through the same `problems`.
+
+**Why:** the part drops to the catcher at the release: the program is complete after the
+transfer. A stage two behind it would generate and post cuts against nothing (Prime Directive:
+the output is correct or visibly refused; validate early).
+
+**Dropped:** refusing at generation instead of at the doors (the doors see the mistake at the
+command, not after a generate); a behind-scan limited to the transfer's own setup (operations in
+other setups behind it cut against nothing too: the part is off the machine).
+
+**Tests changed by design:** the round-trip pin (`a_transfer_round_trips_through_the_project_file`),
+`the_project_file_keeps_the_cut_exactly` (transfer_cut) and the second half of
+`a_transfer_without_a_cut_after_a_part_operation_is_refused_by_name` (transfer_order) each kept a
+Part or a second stage behind a transfer: their first transfer now states `unload: false` and
+the last operation states the unload. New pins:
+`a_second_stage_after_an_unload_transfer_is_refused_by_name` and
+`turning_unload_on_a_transfer_with_work_behind_it_is_refused_by_name` (transfer_order).

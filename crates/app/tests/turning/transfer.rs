@@ -319,9 +319,14 @@ fn the_gate_refuses_a_transfer_after_the_machine_loses_its_sub_spindle() {
 
 #[test]
 fn a_transfer_round_trips_through_the_project_file() {
+    // #7357 item 3 (changed by design): the transfer that states unload drops the part to the
+    // catcher, so it is the last operation - an operation behind it is refused by name (the pins
+    // in transfer_order). Here T1 keeps the part on the machine (`unload: false`), and T2 states
+    // the unload.
     let (world, mut h) = two_stage_world();
-    create(&world, &mut h, "T1", OpParams::Transfer(transfer()));
-    let no_phase = TransferOp { phase_deg: None, seat_check: false, sever_check: true, unload: false, ..transfer() };
+    let held = TransferOp { unload: false, ..transfer() };
+    create(&world, &mut h, "T1", OpParams::Transfer(held.clone()));
+    let no_phase = TransferOp { phase_deg: None, seat_check: false, sever_check: true, ..transfer() };
     create(&world, &mut h, "T2", OpParams::Transfer(no_phase.clone()));
     let text = camcraft_app::project::save_text(&world).expect("save");
     let v: serde_json::Value = serde_json::from_str(&text).expect("json");
@@ -334,7 +339,7 @@ fn a_transfer_round_trips_through_the_project_file() {
     let back = camcraft_app::world::new_world();
     camcraft_app::project::load(&back, &path).expect("load");
     let params = |w: &World, name: &str| model::find_by_name(w, name).and_then(|e| model::operation_of(w, &e)).map(|o| o.params);
-    assert_eq!(params(&back, "T1"), Some(OpParams::Transfer(transfer())));
+    assert_eq!(params(&back, "T1"), Some(OpParams::Transfer(held)));
     assert_eq!(params(&back, "T2"), Some(OpParams::Transfer(no_phase)));
     assert_eq!(camcraft_app::project::save_text(&back).expect("save again"), text, "a second save is the same file");
     let _ = std::fs::remove_dir_all(&dir);
