@@ -594,12 +594,22 @@ function onParameter(name, value) {
   else if (name === "SpindleDirection") spinRev = String(value || "") === "reverse";
 }
 
+// The rpm ceiling the section's own work spindle states (#4599): the named work
+// spindle's `max` when it states one, else 0. The machine's ceiling stands beside it -
+// a section on a work spindle that is not the machine's first is judged by that spindle's
+// own maximum, never by the machine's alone.
+function wsCeiling() {
+  var w = wsId ? workSpindleOf(wsId) : null;
+  return (w && w.max > 0) ? w.max : 0;
+}
+
 function onSpindleSpeed() {
   sRpm = Number(properties.SpindleSpeed) || 0;
   spindleWait = true;
-  if (typeof machine !== "undefined" && machine.spindleMax > 0 && sRpm > machine.spindleMax) {
-    msg("spindle rpm over machine maximum");
-  }
+  var mm = (typeof machine !== "undefined" && machine.spindleMax > 0) ? machine.spindleMax : 0;
+  var wm = wsCeiling();
+  if (mm > 0 && sRpm > mm) msg("spindle rpm over machine maximum");
+  else if (wm > 0 && sRpm > wm) msg("spindle rpm over work spindle '" + wsId + "' maximum");
 }
 
 function onToolChange(number, name) {
@@ -608,14 +618,19 @@ function onToolChange(number, name) {
   toolWait = true;
 }
 
-// The rpm ceiling a G96 section runs under (#891): the lower of the
-// machine's stated spindle maximum and the tool's own (PARAM
-// MaxSpindleSpeed); 0 when neither is stated - and then no G96 posts.
+// The rpm ceiling a G96 section runs under (#891, #4599): the lower of the
+// machine's stated spindle maximum, the section's work spindle's own `max`
+// when it states one (wsCeiling), and the tool's own (PARAM MaxSpindleSpeed);
+// 0 when none is stated - and then no G96 posts.
 function cssCap() {
   var mm = (typeof machine !== "undefined" && machine.spindleMax > 0) ? machine.spindleMax : 0;
+  var wm = wsCeiling();
   var tm = sMax > 0 ? sMax : 0;
-  if (mm > 0 && tm > 0) return Math.min(mm, tm);
-  return mm > 0 ? mm : tm;
+  var cap = 0;
+  if (mm > 0) cap = mm;
+  if (wm > 0 && (cap === 0 || wm < cap)) cap = wm;
+  if (tm > 0 && (cap === 0 || tm < cap)) cap = tm;
+  return cap;
 }
 var UNCLAMPED = "constant surface speed (G96) with no rpm clamp - the machine states no spindle maximum and the tool no max rpm; an unclamped G96 runs away toward the centre";
 
