@@ -99,7 +99,7 @@ mod finish_links;
 mod stamp_6124;
 mod stamp_6168; mod stamp_7026;
 mod stamp_6548;
-mod stamp_7117; mod stamp_7342; mod stamp_7346; mod stamp_7370; mod stamp_7442; mod stamp_7498; mod stamp_6594; mod stamp_8127; mod stamp_8279;
+mod stamp_7117; mod stamp_7342; mod stamp_7346; mod stamp_7370; mod stamp_7442; mod stamp_7498; mod stamp_6594; mod stamp_8127; mod stamp_8136; mod waterline_reach; mod stamp_8279;
 mod stamp_deburr;
 mod stamp_tool;
 mod stamp_deburr_holder;
@@ -390,6 +390,7 @@ mod post_hold;
 pub use post_hold::{hold_inputs, post_hold, status_word, HoldInputs, PostHold};
 pub use first_traverse_live::{effective_warnings as first_traverse_effective_warnings, entity_warnings as first_traverse_entity_warnings, entity_warnings_cached as first_traverse_entity_warnings_cached, post_warnings as first_traverse_post_warnings, post_warning, finding_of};
 mod first_traverse_posed;
+pub(crate) use first_traverse_posed::turns_work;
 mod first_traverse_table;
 // #5798: the stock and part top in a tilted frame.
 mod tilted_top;
