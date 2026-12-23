@@ -656,3 +656,29 @@ Part or a second stage behind a transfer: their first transfer now states `unloa
 the last operation states the unload. New pins:
 `a_second_stage_after_an_unload_transfer_is_refused_by_name` and
 `turning_unload_on_a_transfer_with_work_behind_it_is_refused_by_name` (transfer_order).
+
+## 20. The part-ahead law covers the transfer with its own cut (#7357 item 9, finding d)
+
+**Chosen:** the part-ahead law of section 11 ran only for the transfer with no part-off cut of
+its own: a Part operation ahead of a transfer that states its own cut was refused nowhere. The
+default Part (kerf kept `CutOff`) cuts the piece free before the transfer runs, so the receiving
+spindle grips nothing and the transfer's cut parts air or the remnant - wrong output, reachable
+from the doors. `part_ahead` now runs for every transfer, with or without its own cut; the
+refusal keeps the section 11 wording when no cut stands, and when the cut stands it names the
+danger and the cure ("delete '<name>' - the transfer's own part-off cut parts the piece after the
+grip"). The gate and the generation run the same `problems` (`machine::check_document`,
+`transfer_cut::cutting_op`), so the door refusal is the law at every path.
+
+**Why:** the grip must find the piece whole and held; a Part operation ahead has already cut at
+its own plane. One law: no Part operation of the transfer's setup stands ahead of it.
+
+**Dropped:** a kept-conditional reading (refuse only `PartKept::CutOff`, allow `Chuck` - slit,
+grip, sever). Nothing ties the Part's plane to the transfer's grip and kerf: a plane on the
+chuck side of the grip leaves the grip closing on the cut stub, the same wrong output. The
+blanket refusal is visibly safe; a kept-conditional law would need the plane check first. If a
+real document asks for the slit-grip-sever flow, it gets its own issue and the plane check.
+
+**Pinned by** `a_part_operation_ahead_of_a_transfer_with_its_own_cut_is_refused_by_name`
+(`crates/app/tests/turning/transfer_part_ahead.rs`): the door refuses the pair by name.
+The pin failed as "<accepted>" against the tree before the fix (the run of 2026-12-23),
+which is the run that showed the wrong output.

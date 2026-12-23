@@ -120,8 +120,10 @@ pub fn problems(world: &World, name: &str, op_setup: Option<&str>, params: &OpPa
             ));
         }
     }
-    if t.part_off.is_none() && let Some(from_name) = from.as_deref() {
-        out.extend(part_ahead(world, name, from_name));
+    // #7357 item 9 (finding d): the part-ahead law covers the transfer with or without its own
+    // cut - a Part operation of the setup ahead has already cut at its own plane.
+    if let Some(from_name) = from.as_deref() {
+        out.extend(part_ahead(world, name, from_name, t.part_off.is_some()));
     }
     // #7357 item 3: a transfer that states unload drops the piece to the catcher at its
     // release, so the program is complete after it. Any operation behind it would generate
@@ -210,20 +212,30 @@ pub fn unload_ahead(world: &World) -> Option<String> {
     None
 }
 
-/// A transfer with no part-off cut of its own grips a part the giving chuck still holds (second
-/// review of #4600): a Part operation of the same setup ahead of it has already cut the piece
-/// free, so the receiving spindle would close on nothing. Refused by name; the transfer's own
-/// part-off cut (`part_off`) grips before it cuts.
-fn part_ahead(world: &World, name: &str, setup: &str) -> Option<String> {
+/// A transfer grips a part the giving chuck still holds (second review of #4600; #7357 item 9,
+/// finding d extended it to the transfer with its own cut): a Part operation of the same setup
+/// ahead of it has already cut at its own plane, so the piece the grip must hold is not there as
+/// the transfer assumes. Refused by name, with or without the transfer's own cut: the transfer's
+/// part-off cut parts the piece after the grip, so the Part operation ahead has no work left.
+fn part_ahead(world: &World, name: &str, setup: &str, has_cut: bool) -> Option<String> {
     let order = crate::setup::operation_order(world);
     let at = order.iter().position(|(n, _)| n == name).unwrap_or(order.len());
     order[..at].iter().rev().find_map(|(n, e)| {
         let op = crate::model::operation_of(world, e).filter(|o| !o.suppressed)?;
         let here = crate::setup::effective(world, op.setup.as_deref()).as_deref() == Some(setup);
         (here && matches!(op.params, OpParams::Part { .. })).then(|| {
-            format!(
-                "{name}: the Part operation '{n}' ahead of it in setup '{setup}' cuts the piece free before the receiving spindle grips it - it would close on nothing: give the transfer its own part-off cut (part_off) in place of '{n}'"
-            )
+            let (danger, cure) = if has_cut {
+                (
+                    "cuts at its own plane before the transfer grips it - the grip would not find the piece the transfer assumes",
+                    format!("delete '{n}' - the transfer's own part-off cut parts the piece after the grip"),
+                )
+            } else {
+                (
+                    "cuts the piece free before the receiving spindle grips it - it would close on nothing",
+                    format!("give the transfer its own part-off cut (part_off) in place of '{n}'"),
+                )
+            };
+            format!("{name}: the Part operation '{n}' ahead of it in setup '{setup}' {danger}: {cure}")
         })
     })
 }
