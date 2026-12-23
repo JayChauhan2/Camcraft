@@ -6,7 +6,7 @@
 
 **The cells near each capsule.** `stock_sim::swept_top` tests only the grid cells near each capsule: every cell whose centre lies within one cell diagonal of it, the law of `region_top`. No polygon is built. A capsule meets each grid row in one interval, and each cell is read once. The cost follows the rows of the capsules, and not the box of the path times the corners of a polygon.
 
-**The level link Auto keeps the box figure.** `contour_stay_default::promote` turns Auto into Keep down when the flutes reach from the stock top to the bottom. With Keep down the one lead-out runs at the bottom, and it can cut stock beside the ring that no level cut (#8250, a defect on `main`). A lower stock top would turn Auto into Keep down more often. The plan thus carries two tops (`LaidTop`): `Approach::stock_top` from the read along the path sets the levels, and `Approach::stay_down_top` from the box sets the link. Where the box of the second plan reads higher than the box of the first, the arm plans again with the raw top for the link: `main` refused that second plan and kept the raw top. The pin `a_lower_level_read_does_not_make_auto_stay_down` measures the axial engagement of each move.
+**The level link Auto keeps the box figure.** `contour_stay_default::promote` turns Auto into Keep down when the flutes reach from the stock top to the bottom. With Keep down the one lead-out runs at the bottom, and it can cut stock beside the ring that no level cut (#8250; fixed since by #8266 for the levels that stay down). A lower stock top would turn Auto into Keep down more often. The plan thus carries two tops (`LaidTop`): `Approach::stock_top` from the read along the path sets the levels, and `Approach::stay_down_top` from the box sets the link. Where the box of the second plan reads higher than the box of the first, the arm plans again with the raw top for the link: `main` refused that second plan and kept the raw top. The pin `a_lower_level_read_does_not_make_auto_stay_down` measures the axial engagement of each move.
 
 **A list, not exceptions.** A pass at Top that runs in air can hide a fault of the generator: the next descent is then only one stepdown deep. Three such faults came out one after the other: the lead-out of Keep down (#8250), the arc to the next level (#8267), and the ramp on a ring with rounded corners (#8330). So the read along the plan is not on for all settings with exceptions. It is on only for the settings that a sweep of generated paths covers. `reads_along` names each field of the four kinds, so a new field does not compile before it has its place. A new value and a new kind are not listed.
 
@@ -21,7 +21,16 @@
 
 A Plunge entry is not listed: a lower first level gives a deeper first plunge where the transition is a ramp. An arc lead-in is not listed: the shank law then named more hits. A tolerance over 0.01 mm is not listed: the ramp then meets a rim of about that width. A tool that is not centre-cutting is not listed.
 
-**Safety.** A level is removed only when the grid of the program ahead shows no stock over the Top under any capsule of the plan. Every move counts, rapids included. An arc with no radius, a number that is not finite or a cell with no verdict gives no reading, and the box read stands. @SWEEP@
+**Safety.** A level is removed only when the grid of the program ahead shows no stock over the Top under any capsule of the plan. Every move counts, rapids included. An arc with no radius, a number that is not finite or a cell with no verdict gives no reading, and the box read stands. A sweep of 67680 cases compared `main` c7095fdd806e and this change: the axial engagement of each move, on the height grid that the program ahead left, for each plane and not only for the deepest move of a case.
+
+| Cases | Count | Result |
+|---|---|---|
+| Not listed | 57737 | the same moves as `main`, in each case |
+| Listed | 9943 | 4329 have no level at Top now (3193 Contour, 680 Circular, 399 2D Offset, 57 2D Adaptive) |
+| Listed, with a new move over the stepdown on any plane | 0 | |
+| Listed, with a deeper rapid, a new or deeper axial dive, or a new warning | 0 | |
+
+The sweep has parts with outside corners, an inside corner, a round part and a hole; cleared bands of 0 to 10 mm; flutes that end under the stock top and flutes that reach over it (Auto then stays down on one ring). It used one flat end mill of 6 mm and a grid of 0.5 mm: a rim thinner than a cell can be missed. 21314 planes are over the stepdown on `main`, and the same number on this change: those faults of the generator are not part of it.
 
 **What the box read keeps.** Where the setting is not listed, the rule of `main` for the second plan stands too: it is kept only when both boxes read the same top. For a listed setting, a second plan with more dives of the kind that `StandInDive` names than the first plan is not kept.
 
