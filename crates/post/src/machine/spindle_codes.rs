@@ -2,7 +2,8 @@
 // docs/decisions/4599-sub-spindle.md 4.1. The words are machine data, as the hand-off words are
 // (`transfer_codes`); the key names are ours.
 
-//! The spindle words of a work spindle that is not the machine's first (second review of #4600).
+//! The spindle words of a work spindle (second review of #4600; the first spindle keeps its own
+//! stated words, #7357 item 5).
 //!
 //! A work spindle may state `"spindle_words": { "forward", "reverse", "stop" }`. Each value is one
 //! word of the control, as the builder states it for this spindle: `forward` and `reverse` start
@@ -10,7 +11,10 @@
 //! spindle's own headstock toward its chuck, and `stop` stops it. On a twin-spindle control the
 //! plain M03, M04 and M05 drive the selected spindle, normally the first, so the post never
 //! writes them for another work spindle: a section on one that states no word for the step it
-//! needs is refused by name. An unknown key, or a value that is not one word, is refused when the
+//! needs is refused by name. The first work spindle keeps the plain M03/M04/M05 only while it
+//! states no words of its own (#7357 item 5): a first spindle that states words is driven by
+//! them, because a select control runs the plain M03 on the selected spindle, not on the one the
+//! section names. An unknown key, or a value that is not one word, is refused when the
 //! file is read.
 
 use serde::{Deserialize, Serialize};

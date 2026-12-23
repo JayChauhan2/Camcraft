@@ -74,7 +74,8 @@ pub struct WorkSpindle {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transfer: Option<super::transfer_codes::TransferCodes>,
     /// The words that start and stop this spindle (second review of #4600), when the file states
-    /// them: a work spindle that is not the first is never driven by the plain M03/M04/M05.
+    /// them: a work spindle that is not the first is never driven by the plain M03/M04/M05, and a
+    /// first spindle that states words is driven by them (#7357 item 5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spindle_words: Option<super::spindle_codes::SpindleCodes>,
 }

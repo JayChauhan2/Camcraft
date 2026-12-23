@@ -38,11 +38,20 @@ fn codes() -> TransferCodes {
 }
 
 pub(super) fn sub_lathe(sub: WorkSpindle) -> Value {
+    sub_lathe_words(None, sub)
+}
+
+/// The two-spindle machine with stated spindle words on the first spindle too (#7357 item 5):
+/// a machine whose control runs a select word of its own before the plain start code.
+pub(super) fn sub_lathe_words(main_words: Option<SpindleCodes>, sub: WorkSpindle) -> Value {
     camcraft_post::post::machine::mirror(&Machine {
         model: "TestBench sub lathe".into(),
         kind: Some("lathe".into()),
         spindle_max: Some(4000.0),
-        work_spindles: vec![WorkSpindle { id: "main".into(), ..WorkSpindle::default() }, sub],
+        work_spindles: vec![
+            WorkSpindle { id: "main".into(), spindle_words: main_words, ..WorkSpindle::default() },
+            sub,
+        ],
         ..Default::default()
     })
 }

@@ -262,6 +262,11 @@ explainBlockMax = 80;
 //    own stated words (work_spindle spindle_words forward, reverse,
 //    stop), never the plain M03/M04/M05 of the first spindle; a word
 //    the section needs and the file does not state is refused by name.
+//  - A section on the machine's first work spindle (#7357 item 5):
+//    when the file states spindle words for it, its start and stop are
+//    those words - on a select control the plain M03 drives the
+//    selected spindle, not the one the section names. A first spindle
+//    that states none keeps the plain M03/M04/M05.
 
 // ---------------------------------------------------------------- state
 var wcsWord = "G54";
@@ -899,16 +904,20 @@ function workSpindleOf(id) {
   for (var i = 0; i < list.length; i++) if (list[i] && list[i].id === id) return list[i];
   return null;
 }
-// Second review of #4600: the plain M03, M04 and M05 drive the first work spindle (on a
-// twin-spindle control, the selected one). A section on another work spindle posts that
-// spindle's own stated words (`spindle_words`), or is refused by name - never the plain codes.
+// Second review of #4600: a section posts the stated words of the work spindle it names
+// (`spindle_words`). A section on another work spindle is never driven by the plain codes -
+// the plain M03/M04/M05 are the words of the first spindle, and on a select control they
+// drive the selected spindle, not the one the section names. A first spindle that states no
+// word keeps the plain M03/M04/M05 (#7357 item 5).
 var PLAIN_SPIN = { forward: "M03", reverse: "M04", stop: "M05" };
 function spinWord(key) {
   var list = (typeof machine !== "undefined" && machine.workSpindles) || [];
-  if (!wsId || list.length === 0 || (list[0] && list[0].id === wsId)) return PLAIN_SPIN[key];
-  var ws = workSpindleOf(wsId);
+  if (!wsId || list.length === 0) return PLAIN_SPIN[key];
+  var first = !!(list[0] && list[0].id === wsId);
+  var ws = first ? list[0] : workSpindleOf(wsId);
   var w = ws && ws.spindleWords ? ws.spindleWords[key] : null;
   if (w) return w;
+  if (first) return PLAIN_SPIN[key];
   return refuse("work spindle '" + wsId + "' states no spindle word " + key + " (work_spindle spindle_words) - a section on a work spindle that is not the machine's first is never driven by the plain " + PLAIN_SPIN[key] + ", which runs the first spindle");
 }
 function zMirrored() { var w = wsId ? workSpindleOf(wsId) : null; return !!(w && w.zSense === "post"); }

@@ -11,18 +11,19 @@
 //! half-turn, clockwise seen from +Z toward the chuck under M03, posts in the machine frame as
 //! G32 toward +Z under M04 (the same hand: a half turn about X keeps it). On the sub-spindle the
 //! start and stop are its own stated words (`sub_words`: M203 forward, M204 reverse, M205 stop),
-//! never the plain M03/M04/M05 of the first spindle (second review of #4600).
+//! never the plain M03/M04/M05 of the first spindle (second review of #4600). The first spindle
+//! posts its own stated words too, never the plain codes (#7357 item 5).
 //!
 //! Gate map (#4599): covers camcraft_post::post (sub_spindle_z, invert), assets/posts/fanuc-lathe.cps.
 //! Lane shape: all tests here run in milliseconds.
 
 use camcraft_post::cl::{ArcPlane, MoveKind};
-use camcraft_post::machine::ZSense;
+use camcraft_post::machine::{SpindleCodes, ZSense};
 use camcraft_post::post::cnc::{self, MoveRec, Record};
 use camcraft_post::post::{engine, PostError};
 use serde_json::json;
 
-use super::lathe_sub_spindle::{mv, sub, sub_lathe};
+use super::lathe_sub_spindle::{mv, sub, sub_lathe, sub_lathe_words};
 
 const LATHE_CPS: &str = include_str!("../../../../assets/posts/fanuc-lathe.cps");
 
@@ -131,4 +132,36 @@ fn a_sub_spindle_section_without_its_own_spindle_words_is_refused_by_name() {
         );
         assert!(!out.program.contains("G97 S1000 M0"), "{z_sense:?}: never the plain start: {}", out.program);
     }
+}
+
+#[test]
+fn the_first_spindle_posts_its_own_stated_words() {
+    // #7357 item 5: on a control that selects the spindle with its own word, the plain M03
+    // drives the selected spindle - not the one the section names. A first spindle that states
+    // its words posts them, and the plain M03/M04/M05 appear nowhere. Made-up words: no
+    // machine builder's real codes.
+    let words = SpindleCodes {
+        forward: Some("M03P11".into()),
+        reverse: Some("M04P11".into()),
+        stop: Some("M05P11".into()),
+    };
+    let out = engine::run(
+        LATHE_CPS,
+        &sub_lathe_words(Some(words), sub(ZSense::Control, None)),
+        &section("main", arc_body()),
+    )
+    .expect("the script runs");
+    let p = &out.program;
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(p.contains("G97 S1000 M03P11"), "{p}");
+    assert!(p.lines().any(|l| l == "M05P11"), "it stops with its own stop word: {p}");
+    assert!(
+        !p.split_whitespace().any(|w| w == "M03" || w == "M04" || w == "M05"),
+        "no plain code while the file states words: {p}"
+    );
+    // The control: the same section on the fixture machine, whose first spindle states no word.
+    let plain = post(ZSense::Control, "main", arc_body());
+    let p = &plain.program;
+    assert!(plain.warnings.is_empty(), "{:?}", plain.warnings);
+    assert!(p.contains("G97 S1000 M03") && p.lines().any(|l| l == "M05"), "{p}");
 }

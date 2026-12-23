@@ -441,7 +441,9 @@ that the post did not refuse. Each is closed by one rule for its class.
   still. The mirror's direction turn (4.5) is kept, read in the stated words' senses: `forward` is
   M03's sense and `reverse` M04's, each seen from the spindle's own headstock. A control that
   selects a spindle with its own word (a select code before plain M03) is not covered: its file
-  cannot state that yet, and such a section is refused for want of its words.
+  cannot state that yet, and such a section is refused for want of its words. (Blocker item 5 of
+  #7357 supersedes the plain-code reading for the first spindle: its stated words are kept, see
+  section 16.)
 - **Stage 2 has its own part zero.** A transfer whose `to_setup` posts at the work offset of the
   setup it hands from is refused at the door and in the program gate (`operation/transfer.rs`).
   Before, both setups posted G54, and the mirrored stage-2 moves ran from the main spindle's part
@@ -547,3 +549,27 @@ were stale, not the code; pinning the constant corrects the stale pin and keeps 
 **Dropped:** hard-coding `110` in the tests (the next ladder move would stale them the same
 way); and leaving the number in the src comments (the number is owned by `file.rs`, and the
 comment cites the module, not a value).
+
+## 16. The first spindle's own words are kept (blocker item 5 of #7357)
+
+**Chosen:** `spinWord` in `assets/posts/fanuc-lathe.cps` posts a work spindle's stated
+`spindle_words` for any section that names it, the machine's first included. The plain
+M03/M04/M05 stay for a first spindle that states none, and for a section that names no spindle.
+A section on a spindle that is not the first and states no word stays refused by name (section
+11). The new pin is `the_first_spindle_posts_its_own_stated_words`
+(`crates/post/tests/script_dialects/lathe_sub_mirror.rs`); the refusal pin
+`a_sub_spindle_section_without_its_own_spindle_words_is_refused_by_name` and the control-mirror
+pins keep their readings.
+
+**Why:** with `M03P11` on the main and `M03P21` on the sub, a section on the main posted a plain
+`M03` (blocker item 5). On a control that selects a spindle with its own word, the plain `M03`
+drives the selected spindle, not the one the section names, so the posted program can turn the
+wrong spindle with no word of warning. The stated words are machine data (the section 11 rule);
+the post now writes what the file states. Section 11's "not covered" sentence described the old
+reading of the first spindle.
+
+**Dropped:** refusing at parse time a first spindle that states words (a strict reading of
+section 11): it would refuse a file that states every word correctly, and the plain-code danger
+is gone once the stated words post. The format still states one word per step; a control that
+needs a separate select word written before the start code cannot be stated, and section 11's
+"not covered" holds for that machine - its sections post the plain codes, as today.
