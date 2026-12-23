@@ -607,3 +607,21 @@ refused letters are the ones the published standards define as code addresses. O
 that form code words on some control (for example `H`, `D`, `N`, `O`) are not refused here: the
 item names the code-address class of the lathe standards, and a wider set needs per-family
 knowledge the format does not carry.
+
+## 18. The transfer stays a fixed ten-word order in this PR (#7357 item 8, follow-up #8441)
+
+**Chosen:** this PR keeps the fixed order of words the post writes for a sub-spindle transfer
+(`fanuc-lathe.cps`: sync on, phase address and angle, unclamp, pick-off move, clamp, torque
+check, sever check, withdraw, sync off, part catcher). The step-list format - the machine file
+stating the transfer's own steps - is follow-up issue #8441 (filed 2026-12-23, P8,
+`effort:max`).
+
+**Why:** the pre-check question is real (#8365's Biglia B465 T2Y2 table shows a control that
+transfers with a different step order and words, which the fixed order needs hand edits for).
+But building the step list inside this PR grows it by days and needs its own effort issue; the
+fixed order is what this PR designs, pins and posts. #8441 covers the machine of the table and
+the next one, and this PR stays mergeable.
+
+**Dropped:** building the step list in this PR (days of work, its own effort issue, and the
+merge would wait for it); holding the transfer words until #8441 lands (the fixed order is the
+designed, pinned behaviour of this PR, and #8441 changes the format, not the refusal laws).
