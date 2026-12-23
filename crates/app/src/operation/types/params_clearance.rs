@@ -21,7 +21,7 @@ impl OpParams {
             OpParams::SinkerBurn(p) | OpParams::SinkerSideBurn(super::super::sinker::SinkerSideBurnOp { burn: p, .. }) => p.clearance_z,
             OpParams::SlotUndercut(p) => p.clearance_z,
             // #4599 b3: a transfer with a cut clears at its cut's plane.
-            OpParams::Transfer(t) => t.part_off.as_ref().map_or_else(super::transfer::TransferOp::clearance, |c| c.clearance_z),
+            OpParams::Transfer(t) => t.part_off.as_ref().map_or_else(super::super::transfer::TransferOp::clearance, |c| c.clearance_z),
             OpParams::Face { clearance_z, .. }
             | OpParams::Contour { clearance_z, .. }
             | OpParams::Pocket { clearance_z, .. }

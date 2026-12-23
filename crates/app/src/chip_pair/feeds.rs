@@ -141,6 +141,9 @@ pub fn posted(p: &OpParams) -> Vec<PostedFeed> {
         | OpParams::WireContour(_)
         | OpParams::SinkerBurn(_)
         | OpParams::SinkerSideBurn(_) => Vec::new(),
+        // #4599: a transfer moves the part and cuts nothing; its part-off
+        // cut is its own Part operation, and the turning table judges that feed.
+        OpParams::Transfer(_) => Vec::new(),
     }
 }
 

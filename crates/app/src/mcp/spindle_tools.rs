@@ -26,9 +26,9 @@ fn set_setup_spindle(env: &mut Env, a: &Map<String, Value>) -> Result<Value, Str
         Some(other) => return Err(format!("\"spindle\" must be a string or null, got {other}")),
     };
     let name = setup_or_active(env, a)?.ok_or("no setup is declared - add_setup first (the spindle belongs to a setup)")?;
-    let cmd = SetSetupSpindle::new(&env.world, &name, next).map_err(cmd_err)?;
-    env.history.execute(&env.world, cmd);
-    let now = crate::setup_spindle::of(&env.world, Some(&name));
+    let cmd = SetSetupSpindle::new(env.session.world(), &name, next).map_err(cmd_err)?;
+    env.session.execute(cmd);
+    let now = crate::setup_spindle::of(env.session.world(), Some(&name));
     Ok(json!({ "setup": name, "spindle": now }))
 }
 
