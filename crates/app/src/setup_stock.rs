@@ -173,8 +173,15 @@ fn walk_carried_origin(
     for _ in 0..limit {
         let prev = previous(world, &cur)?;
         if require_valid_carry {
+            // #7357: the transfer's carry (#4599 part c) is a valid carry
+            // too. `entry` maps a working hand-over to `Entry::Transfer`, so
+            // the walk accepts it and stops at the origin like it stops at a
+            // sim turn; a refused hand-over stays `Err` and refuses.
             match crate::stock_sim::carry::entry(world, Some(&prev), Some(&cur)) {
-                Ok(crate::stock_sim::carry::Entry::Carry(_)) => {}
+                Ok(
+                    crate::stock_sim::carry::Entry::Carry(_)
+                    | crate::stock_sim::carry::Entry::Transfer(_),
+                ) => {}
                 _ => return None,
             }
         }
@@ -203,6 +210,9 @@ pub fn carried_origin_has_stock(world: &World, setup: Option<&str>) -> bool {
 /// into `setup`'s frame via `setup_relative::transform_between`. Returns the
 /// origin setup name, the transformed uncut AABB, and the transform between
 /// them. `None` when `setup` uses its own stock or no origin stock exists.
+/// The carry includes a transfer hand-over (#4599 part c, #7357): its digest
+/// reaches an operation's stamp through `rest::prior_digest`, so a grip or
+/// part-off edit still moves the stamp.
 #[must_use]
 pub fn carried_origin_stock(
     world: &World,
