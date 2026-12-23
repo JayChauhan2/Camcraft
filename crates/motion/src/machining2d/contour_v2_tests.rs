@@ -6,7 +6,7 @@
 use super::*;
 use crate::approach::Approach;
 use crate::geo2d::Loop;
-use crate::links::Link;
+use crate::links::{Link, Links};
 
 pub(super) const R_WALL: f64 = 20.0;
 pub(super) const R_TOOL: f64 = 3.0;

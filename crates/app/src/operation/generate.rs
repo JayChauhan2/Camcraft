@@ -25,7 +25,7 @@ mod run_job;
 mod shank; // the 400-line law: the tool-above-the-ball builder
 mod flow_lead; // #6762 1b: the lead with a stepdown or a leave, refused
 use shank::shank_of;
-mod v2;
+pub(super) mod v2;
 mod leave;
 pub(crate) use leave::stock_to_leave_of;
 pub use run_job::run_job;
@@ -564,7 +564,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             (region, super::face_beside::with_edge_band(path, &laid, edge_over, &tool))
         }
         // #7774: 2D Contour on the V2 path planner (`v2::contour`); it joins the checks of the old arms after the match.
-        OpParams::Contour { .. } if planner.engine() == camcraft_motion::pathkernel::PlannerEngine::New => v2::contour::plan_job(&params, v2::contour::Job { d, hl, links: lk, framed: frame.is_some(), yaw: yaw_ctx.as_ref().map(|(yw, _)| *yw), sketch: sketch_contour.is_some(), boundary: area.as_ref().is_some_and(|c| c.controls.has_boundary_edits()), avoid: avoid_spec.as_ref().is_some_and(|s| !s.is_empty()), flat_end_mill: tool.kind == crate::tools::ToolKind::EndMill }, contour_sel.take(), &planner.wall_passes)?,
+        OpParams::Contour { .. } if planner.engine() == camcraft_motion::pathkernel::PlannerEngine::New => v2::contour::plan_job(&params, v2::contour::Job { d, hl, links: lk, framed: frame.is_some(), yaw: yaw_ctx.as_ref().map(|(yw, _)| *yw), sketch: planner.sketch, boundary: planner.boundary, avoid: avoid_spec.as_ref().is_some_and(|s| !s.is_empty()), flat_end_mill: tool.kind == crate::tools::ToolKind::EndMill }, contour_sel.take(), &planner.wall_passes)?,
         OpParams::Contour {
             stock_to_leave,
             stepdown,
@@ -1062,6 +1062,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             });
             (region, path)
         }
+        // #7786: 2D Pocket on the V2 path planner (`v2::pocket`); it joins the checks of the old arms after the match.
+        OpParams::Pocket { .. } if planner.engine() == camcraft_motion::pathkernel::PlannerEngine::New => v2::pocket::plan_job(&params, v2::contour::Job { d, hl, links: lk, framed: frame.is_some(), yaw: yaw_ctx.as_ref().map(|(yw, _)| *yw), sketch: planner.sketch, boundary: planner.boundary, avoid: avoid_spec.as_ref().is_some_and(|s| !s.is_empty()), flat_end_mill: tool.kind == crate::tools::ToolKind::EndMill }, || region_for_job(&mut picked_region, &mut section_z, &src, &params, m_gen, frame.as_ref()))?,
         OpParams::Pocket {
             stepover,
             stock_to_leave,
@@ -3271,7 +3273,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             }
             // #2912: a curved DXF centerline is the chain, from the end
             // the slot starts at; its swept walk is the machine area.
-            let (path, region) = match &curve {
+            let (mut path, region) = match &curve {
                 Some(c) => {
                     let walk = super::slot_sketch_path::from_end(c, if starts_at_a { *a } else { *b });
                     (machining2d::trochoidal_slot(&walk.sample(machining2d::SLOT_PATH_SAG), &tp)?, super::slot_sketch_path::area(c, *width)?)
@@ -3281,6 +3283,17 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     (machining2d::trochoidal_slot(&chain, &tp)?, region)
                 }
             };
+            // #8158: the cusp reading, and the step it limits, assume a
+            // square end mill. A bull or a ball cuts its floor with the
+            // flat, a smaller radius than the corner, so the cusp at the
+            // wall foot can stand higher than the reading: name it here,
+            // where the tool is known, and point at the contour.
+            if tool.corner_r > 0.0 {
+                path.notes.push(format!(
+                    "trochoidal slot: the cusp reading assumes a square end mill - this tool's corner radius is {:.3} mm, so its flat cuts a smaller radius at the floor and the cusp at the wall foot can stand higher than the reading; finish the walls and floor with a contour",
+                    tool.corner_r
+                ));
+            }
             (region, path)
         }
         // The engrave twin (M2.4 B) shares the trace's machinery: the
