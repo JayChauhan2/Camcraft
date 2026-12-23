@@ -15,6 +15,8 @@ mod f0_deburr_edge_filters;
 mod f0_deburr_links;
 #[path = "../deburr_unreachable.rs"]
 mod f0_deburr_unreachable;
+#[path = "../deep_peck.rs"]
+mod f0_deep_peck;
 #[path = "../default_machine_limits.rs"]
 mod f0_default_machine_limits;
 #[path = "../dirty_flag.rs"]

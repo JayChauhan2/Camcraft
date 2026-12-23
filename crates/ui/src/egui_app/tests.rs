@@ -121,6 +121,7 @@ mod page_layout_fold;
 mod issues_card;
 mod failed_opens_issues;
 mod panel_setups;
+mod panel_setups_close;
 mod machines_pane;
 mod machines_edit;
 mod machines_new_blank_themes;
@@ -270,7 +271,7 @@ mod waterjet_recipe;
 mod laser_ribbon;
 mod catalog_filters;
 mod cycle_combo;
-mod holes_break_through;
+mod holes_break_through; mod holes_deep_peck; // #4095
 mod holes_fine_bore; mod holes_spot_to; // #897
 // #2830: the Bore strategy (rings or one helix per hole).
 mod bore_strategy;
