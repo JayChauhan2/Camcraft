@@ -1530,7 +1530,7 @@ pub enum ParamsDto {
     WaterjetProfile(WaterjetDto),
     /// The multi-axis deburr (#1894): appended the same way.
     MultiAxisDeburr(MultiAxisDeburrDto),
-    /// The Transfer hand-off (#4599 b2, declared at v104, conditional): appended, no older file names it.
+    /// The Transfer hand-off (#4599 b2, declared at the sub-spindle step, conditional): appended, no older file names it.
     Transfer(TransferDto),
     /// The Rotary Flow band (#2826, declared at v82): the picked
     /// guide chains' kind - the parallel's shape minus the station
