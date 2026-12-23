@@ -481,3 +481,69 @@ one door.
 override law at all; and moving the call before `family_gate` - a larger reorder than the law
 needs.
 
+
+## 13. The travel check mirrors Z before the band (blocker item 6)
+
+**Chosen:** the lathe stroke check (`crates/app/src/machine/lathe_stroke.rs`) negates the Z
+reading of a section whose setup stands on a work spindle with `z_sense: post`, and compares it
+with the machine's own Z band - the axis the posted Z word drives. The caller
+(`machine/mod.rs`) resolves the spindle exactly as the post names it for the section
+(`setup_spindle::of`, then `machine.work_spindles`), so the check mirrors the same sections the
+post mirrors. A refusal names the mirror: `(mirrored for work spindle '<id>')`.
+
+**Why:** the post writes the machine frame - `sub_spindle_z`: "the machine Z is the program Z
+negated" - so the slide receives the negated value. Judging the program value acquits an
+over-travel in the machine frame: with a travel of -20..100 and `z_sense: post`, stage two posts
+Z-60 and nothing refused (blocker item 6 of PR #7357). The program value is never what the
+machine reaches; over-reporting a real stroke is the honest direction of error.
+
+**Dropped:** judging the negated value against the sub-spindle's own axis band - the posted Z
+word drives the turret's Z slide, not the spindle's approach axis, and the pick-off and withdraw
+on that axis keep their own judgement (`operation/transfer.rs`'s `z_problem`, which reads stated
+machine-Z values against the named axis travel); and mirroring every axis - the negation is the
+post's, and it negates Z only. X and Y keep the program-frame reading.
+
+## 14. The origin walk reads a transfer hand-over as a valid carry (#7357)
+
+**Chosen:** `walk_carried_origin` (`crates/app/src/setup_stock.rs`) accepts
+`Ok(Entry::Transfer(_))` beside `Ok(Entry::Carry(_))` as a valid carry hop. The origin of a
+transfer-carry setup stays the setup the transfer names.
+
+**Why:** main's carried-stock stamp (#7741, #7859) digests a carried setup's stock through
+`carried_origin_stock`, which walks with `require_valid_carry: true`. The walk accepted only the
+sim turn (`Entry::Carry`); the #4599 part c hand-over arrives as `Ok(Entry::Transfer(digest))`
+(`stock_sim_carry.rs`), so the walk returned `None`, the stage-2 operation's stamp was `None`, and
+generation refused with "its tool or geometry source vanished mid-generation". Five branch tests
+hit it: `turning_transfer_carry::a_stage_2_face_generates_against_the_carried_piece`,
+`..._a_milled_stage_1_without_a_c_phase_is_refused_by_name`,
+`turning_transfer_post::a_two_stage_program_posts_with_the_hand_off_and_the_mirrored_stage_2`,
+and both `turning_mirror_stroke` tests of blocker item 6. It is an interaction defect between
+main's stamp code and the branch's transfer carry; it surfaced when the turning suite ran on the
+branch for the first time after the main merge (ORDER 149518: the merge was desk work, no build).
+
+**Dropped:** writing the hand-over digest into the stage-2 stamp inside `write_setup_stock` -
+`rest::prior_digest` (`crates/app/src/rest.rs`) already digests the transfer hand-over into the
+operation's stamp ("#4599 part c: the stock a transfer hands over is an input too"), so a grip or
+part-off edit moves the stamp and clears the cache; and walking through a transfer hop to an
+earlier origin - the hand-over ends the chain (`rest/across.rs`, `chain_of` breaks at
+`Entry::Transfer`), so the walk stops at the named origin like the chain does.
+
+## 15. The version pins follow the designed sub-spindle step
+
+**Chosen:** six branch tests pin the project-file version at
+`project::SUB_SPINDLE_PROJECT_VERSION` instead of a hard-coded `104`
+(`turning_setup_spindle` ×3, `turning_transfer` ×2 - one renamed to
+`a_transfer_alone_still_steps_the_file_to_the_sub_spindle_step` - and `turning_transfer_cut` ×1).
+The stale src comments (`project/params.rs`, `project/params_transfer.rs`) name "the sub-spindle
+step" instead of the number.
+
+**Why:** the tests were written when the step was v104. Main gave v104 to #7882 (the contour tab)
+and v108 to #4095 (the deep-hole peck), and the branch's merge resolution moved the sub-spindle
+step to v110: the ladder comment in `project/file.rs` says "this step stands above them all so
+that the merges keep unique numbers in any order", the `NEWEST_PROJECT_VERSION` computation
+includes it, and the sibling tests in `setup_spindle.rs` already pinned the constant. The tests
+were stale, not the code; pinning the constant corrects the stale pin and keeps the check exact.
+
+**Dropped:** hard-coding `110` in the tests (the next ladder move would stale them the same
+way); and leaving the number in the src comments (the number is owned by `file.rs`, and the
+comment cites the module, not a value).

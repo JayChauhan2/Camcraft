@@ -23,6 +23,15 @@
 //! its radius, so no reading acquits it. Over-reporting a real stroke
 //! is the honest direction of error; acquitting one never is.
 //!
+//! A section on a work spindle whose Z the post mirrors (`z_sense:
+//! post`, the post's `sub_spindle_z`) posts its Z words negated: the
+//! machine Z is the program Z negated, so the slide receives the
+//! mirrored value. This check mirrors the Z reading before it judges,
+//! against the machine's own Z band - the axis the posted Z word
+//! drives. The sub-spindle's own axis keeps its pick-off and withdraw
+//! judgement (`crate::operation::transfer`'s `z_problem`), which reads
+//! stated machine-Z values.
+//!
 //! Provenance: general lathe practice (X is the radius from the
 //! spindle centreline, Z along it); the meridian reading is our own
 //! lathe posts' (`assets/posts/fanuc-lathe.cps`, `radiusOf`). Our own
@@ -30,7 +39,7 @@
 
 use std::borrow::Cow;
 
-use super::{kind, move_extremes, say, Kind, Machine, MachineCheck};
+use super::{kind, move_extremes, say, Kind, Machine, MachineCheck, WorkSpindle, ZSense};
 use crate::cl::Toolpath;
 use crate::geometry::Point3;
 use crate::operation::OpParams;
@@ -42,6 +51,11 @@ const EPS: f64 = 0.0005;
 /// One operation's slide stroke on a lathe-kind machine. Returns false
 /// (and judges nothing) on any other machine, whose travel the generic
 /// per-axis walk keeps; true when this judged the op's X, Y and Z.
+/// `spindle` is the work spindle the operation's setup stands on (the
+/// one the post names for the section); when it mirrors Z
+/// (`z_sense: post`), the Z reading is negated before the band
+/// comparison, because the post writes the machine frame, not the
+/// program frame.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn judge(
     out: &mut MachineCheck,
@@ -52,10 +66,12 @@ pub(super) fn judge(
     path: &Toolpath,
     machine: &Machine,
     origin: [f64; 3],
+    spindle: Option<&WorkSpindle>,
 ) -> bool {
     if kind(Some(machine)) != Kind::Lathe {
         return false;
     }
+    let mirrored = spindle.is_some_and(|w| w.z_sense == Some(ZSense::Post));
     // An orientation the nose cannot cut with is refused by name at
     // the post (`posting::nose`); until it is fixed, its nose centre
     // is judged - a path is never left unjudged.
@@ -67,14 +83,22 @@ pub(super) fn judge(
         });
         for p in move_extremes(mv) {
             for (k, v) in readings(p, origin, spindle_arc) {
+                // The post negates a mirrored section's Z; the slide
+                // receives that machine-frame value, so the band
+                // comparison reads it, never the program value.
+                let v = if k == 2 && mirrored { -v } else { v };
                 let Some(ax) = machine.axis(k) else { continue };
                 let Some((lo, hi)) = ax.travel else { continue };
                 let v = v * ax.direction.sign();
                 if !(lo..=hi).contains(&v) {
                     let inv = if ax.direction.is_standard() { "" } else { " (inverted axis)" };
+                    let mir = match (k == 2, mirrored, spindle) {
+                        (true, true, Some(w)) => format!(" (mirrored for work spindle '{}')", w.id),
+                        _ => String::new(),
+                    };
                     say(
                         out,
-                        format!("{name}: move {i} reaches {v:.3} in {}{inv}, the stroke is {lo:.3}..{hi:.3}", ax.name),
+                        format!("{name}: move {i} reaches {v:.3} in {}{inv}{mir}, the stroke is {lo:.3}..{hi:.3}", ax.name),
                     );
                 }
             }

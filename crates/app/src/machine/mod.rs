@@ -309,7 +309,13 @@ pub fn check_ops(world: &World, machine: &Machine, program: &[(String, flecs_ecs
 
         // #647: on a lathe the slides are judged on the POSTED path's
         // meridian radius (`lathe_stroke`), not on the cache's world X.
-        let lathe_judged = lathe_stroke::judge(&mut out, name, &op.params, &op.tool, &tool, &cache.path, machine, origin);
+        // #7357: the work spindle the section stands on rides along -
+        // resolved exactly as the post names it (`posting_transfer`),
+        // so a spindle whose Z the post mirrors is judged mirrored.
+        let spindle = crate::setup_spindle::of(world, op.setup.as_deref())
+            .as_deref()
+            .and_then(|id| machine.work_spindles.iter().find(|w| w.id == id));
+        let lathe_judged = lathe_stroke::judge(&mut out, name, &op.params, &op.tool, &tool, &cache.path, machine, origin, spindle);
 
         // #6981: only milling work on a mill's own slides is judged per axis.
         out.check_path_on(

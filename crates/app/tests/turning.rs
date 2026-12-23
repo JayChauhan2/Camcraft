@@ -78,6 +78,8 @@ mod turning_transfer_carry;
 mod turning_transfer_post;
 #[path = "turning/transfer_order.rs"]
 mod turning_transfer_order;
+#[path = "turning/mirror_stroke.rs"]
+mod turning_mirror_stroke;
 #[path = "turning/thread_infeed.rs"]
 mod turning_thread_infeed;
 #[path = "turning/thread_library.rs"]
