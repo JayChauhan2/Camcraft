@@ -157,6 +157,8 @@ pub struct GenJob {
     /// The area controls resolved against the world (M11.5); `None` for
     /// the identity - an untouched operation carries nothing new.
     pub(super) area: Option<Result<AreaCtx, GenError>>,
+    /// Whether all authored area controls are at their defaults (#7370).
+    pub(super) area_is_default: bool,
     /// Protected "Do not touch" items resolved into job coordinates (#2055), plus requested clearance (mm).
     pub(super) avoid: Option<Result<(Vec<verify::AvoidItem>, f64), GenError>>,
     /// The work offset's world origin (`posting::wcs_context`), the
@@ -643,6 +645,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         keep_bodies,
         neighbour_parts: super::keep_law::neighbour_parts(world, setup, &op.params, &op.src, part_solid),
         area,
+        area_is_default: op.area.is_default(),
         avoid,
         wcs_origin,
         spindle_note,

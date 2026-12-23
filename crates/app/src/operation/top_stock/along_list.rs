@@ -10,11 +10,15 @@ use super::super::super::OpParams;
 use crate::links::{Approach, Link, Links};
 use crate::machining2d::{AdaptiveMethod, Lead, PassStart, Side};
 use crate::machining3d::Entry3D;
+use crate::tools::ToolKind;
 
 /// Whether the levels of `params` read the stock along the plan. Each field
 /// of a listed kind is named, so a new field does not compile before it has
 /// its place here. A new value of a field, and a new kind, are not listed.
-pub(in crate::operation) fn reads_along(params: &OpParams) -> bool {
+pub(in crate::operation) fn reads_along(params: &OpParams, area_is_default: bool, tool_kind: ToolKind) -> bool {
+    if !area_is_default || !listed_tool(tool_kind) {
+        return false;
+    }
     match params {
         OpParams::Contour {
             floor_stock, stock_to_leave: _, clearance_z: _, retract_z: _, top_z: _, bottom_z: _, stepdown: _, feed: _, plunge_feed: _,
@@ -24,6 +28,7 @@ pub(in crate::operation) fn reads_along(params: &OpParams) -> bool {
             let Approach { equal_steps, overlap, lead_out, ext_in, .. } = links.approach;
             matches!(entry, Entry3D::Ramp | Entry3D::Helix)
                 && matches!(links.level, Link::Auto | Link::KeepDown | Link::Clearance | Link::Retract)
+                && listed_lead_out(lead_out)
                 && links.pass == Links::PLANAR.pass
                 && listed_links(links, Approach { equal_steps, overlap, lead_out, ext_in, ..Approach::DEFAULT })
                 && matches!(side, Side::Outside | Side::Auto)
@@ -42,10 +47,12 @@ pub(in crate::operation) fn reads_along(params: &OpParams) -> bool {
         }
         OpParams::Offset2D {
             stepover: _, stock_to_leave: _, clearance_z: _, retract_z: _, top_z: _, bottom_z: _, stepdown: _, feed: _, plunge_feed: _,
-            climb: _, entry, helix_radius: _, links, blend_turns: _, blend_radius, corner_relief, tilt, pass_start, picks,
+            climb: _, entry, helix_radius: _, links, blend_turns, blend_radius, corner_relief, tilt, pass_start, picks,
         } => {
             matches!(entry, Entry3D::Ramp | Entry3D::Helix)
                 && listed_ladder(links)
+                && !*blend_turns
+                && !(*entry == Entry3D::Ramp && links.transition == Some(Entry3D::Helix))
                 && blend_radius.is_none()
                 && *corner_relief == Default::default()
                 && tilt.is_none()
@@ -54,12 +61,13 @@ pub(in crate::operation) fn reads_along(params: &OpParams) -> bool {
         }
         OpParams::Adaptive2D {
             stepover: _, stock_to_leave: _, clearance_z: _, retract_z: _, top_z: _, bottom_z: _, stepdown: _, feed: _, plunge_feed: _,
-            climb: _, entry, helix_radius: _, links, optimal_load: _, method, troch: _, blend_turns: _, blend_radius, rest,
+            climb: _, entry, helix_radius: _, links, optimal_load: _, method, troch: _, blend_turns, blend_radius, rest,
             corner_relief, tilt, pass_start, picks,
         } => {
             matches!(entry, Entry3D::Helix)
                 && listed_ladder(links)
                 && *method == AdaptiveMethod::Spiral
+                && !*blend_turns
                 && blend_radius.is_none()
                 && rest.is_none()
                 && *corner_relief == Default::default()
@@ -79,6 +87,31 @@ pub(in crate::operation) fn reads_along(params: &OpParams) -> bool {
                 && *picks == Default::default()
         }
         _ => false,
+    }
+}
+
+/// The tool kinds that the listed 2D arms accept today. A new tool kind
+/// must be considered explicitly even if the operation door accepts it.
+#[allow(clippy::match_like_matches_macro)] // Exhaustiveness is intentional.
+fn listed_tool(kind: ToolKind) -> bool {
+    match kind {
+        ToolKind::EndMill | ToolKind::BullNose => true,
+        ToolKind::BallNose | ToolKind::Drill | ToolKind::Tap | ToolKind::Bore
+        | ToolKind::Turning | ToolKind::Groove | ToolKind::Thread | ToolKind::Form
+        | ToolKind::Taper | ToolKind::Probe | ToolKind::Torch | ToolKind::Waterjet
+        | ToolKind::Laser | ToolKind::Electrode | ToolKind::ThreadMill
+        | ToolKind::ThreadMillSingle | ToolKind::Wire | ToolKind::TSlot
+        | ToolKind::Keyseat | ToolKind::Dovetail | ToolKind::Lollipop
+        | ToolKind::FormMill | ToolKind::Reamer | ToolKind::Counterbore
+        | ToolKind::SpotDrill | ToolKind::CenterDrill => false,
+    }
+}
+
+/// Each of today's lead-out shapes was listed. A new shape needs a verdict.
+fn listed_lead_out(lead: Option<Lead>) -> bool {
+    match lead {
+        None | Some(Lead::None | Lead::Linear { .. } | Lead::Arc { .. }
+            | Lead::Tangential { .. } | Lead::Perpendicular { .. }) => true,
     }
 }
 
