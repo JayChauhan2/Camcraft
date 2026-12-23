@@ -6,6 +6,7 @@ use super::{LaidTop, LevelStock, PriorCell, Region, Toolpath};
 use crate::machining2d::capsule_region;
 
 impl LevelStock<'_> {
+    #[allow(clippy::too_many_arguments)] // The arguments of `reread`, the band and its side.
     pub(in crate::operation) fn reread_rings<E>(
         &self,
         prior: &mut PriorCell,
