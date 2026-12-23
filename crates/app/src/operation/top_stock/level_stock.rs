@@ -1,7 +1,7 @@
 //! #6555 (S2): one reader of the stock at the start of an operation for the 2D depth ladders - the carried top (#1559), the lowered top (#5641) and the level read with its named reason - in place of three generator macros; our own design notes, no vendor material consulted.
 
 use super::super::drill_prior::PriorCell;
-use super::super::{Loop, OpParams, Point2, Region, Triangle};
+use super::super::{Loop, Point2, Region, Triangle};
 #[cfg(test)]
 #[path = "level_stock_tests.rs"]
 mod tests;
