@@ -836,7 +836,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                             && cp.entry == crate::machining3d::Entry3D::Plunge)
                             .then(|| super::top_stock::contour_reach(&region, cp.side == Side::Inside, d + stock_to_leave.max(0.0)));
                         let mut next = cp.clone();
-                        if let Some(q) = ls.reread_rings(&mut verify_prior, &mut lv, raw, &path, band.as_ref(), |st, prior| {
+                        if let Some(q) = ls.reread_rings(&mut verify_prior, &mut lv, raw, &path, band.as_ref(), cp.side == Side::Inside, |st, prior| {
                             next.links.approach = cp.links.approach;
                             st.lay(&mut next.links.approach);
                             let plain = rings(&next)?;

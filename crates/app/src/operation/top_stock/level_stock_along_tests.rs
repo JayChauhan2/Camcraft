@@ -117,6 +117,10 @@ fn the_box_read_stands_where_the_setting_is_not_listed() {
         assert_eq!(kept.is_some(), along, "stock at a corner of the box, along {along}");
         let kept = ls.reread_box(&mut prior, &mut Vec::new(), Some(47.0), &path, |_, _| Ok::<_, ()>(path.clone()), |p| p).expect("plans");
         assert!(kept.is_none(), "stock at a corner of the box, the read over the box");
+        for inside in [false, true] {
+            let kept = ls.reread_rings(&mut prior, &mut Vec::new(), Some(47.0), &path, None, inside, |_, _| Ok::<_, ()>(path.clone())).expect("plans");
+            assert_eq!(kept.is_some(), along && !inside, "rings, along {along}, inside {inside}");
+        }
     }
 }
 

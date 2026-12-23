@@ -18,7 +18,7 @@ pub(in crate::operation) fn reads_along(params: &OpParams) -> bool {
     match params {
         OpParams::Contour {
             floor_stock, stock_to_leave: _, clearance_z: _, retract_z: _, top_z: _, bottom_z: _, stepdown: _, feed: _, plunge_feed: _,
-            climb: _, side, lead, tolerance: _, tab_count, tab_width: _, tab_height: _, entry, helix_radius: _, blend_turns,
+            climb: _, side, lead, tolerance, tab_count, tab_width: _, tab_height: _, entry, helix_radius: _, blend_turns,
             blend_radius: _, links, tilt, chain_overrides, finish, finish_feed, picks,
         } => {
             let Approach { equal_steps, overlap, lead_out, ext_in, .. } = links.approach;
@@ -28,6 +28,9 @@ pub(in crate::operation) fn reads_along(params: &OpParams) -> bool {
                 && listed_links(links, Approach { equal_steps, overlap, lead_out, ext_in, ..Approach::DEFAULT })
                 && matches!(side, Side::Outside | Side::Auto)
                 && matches!(lead, Lead::None | Lead::Linear { .. } | Lead::Perpendicular { .. })
+                // The ramp follows the ring and the pass its fitted arcs: a wide
+                // tolerance leaves a rim between them for the ramp (#8330).
+                && *tolerance <= 0.01
                 && *floor_stock == 0.0
                 && *tab_count == 0
                 && !*blend_turns

@@ -13,6 +13,7 @@ impl LevelStock<'_> {
         raw: Option<f64>,
         first: &Toolpath,
         band: Option<&Region>,
+        inside: bool,
         mut plan: impl FnMut(LaidTop, &mut PriorCell) -> Result<Toolpath, E>,
     ) -> Result<Option<Toolpath>, E> {
         if let (Some(band), Some(top), Some(raw)) = (band, self.top, raw)
@@ -27,7 +28,8 @@ impl LevelStock<'_> {
         {
             return Ok(Some(again));
         }
-        self.reread(prior, notes, raw, first, plan, |p| p)
+        // Side Auto can resolve to Inside: no sweep covers a ring in a bore.
+        self.reread_as(self.along && !inside, prior, notes, raw, first, plan, |p| p)
     }
 
     fn band_covers_sweep(&self, path: &Toolpath, band: &Region, prior: &mut PriorCell, top: f64) -> bool {

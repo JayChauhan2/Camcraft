@@ -129,7 +129,7 @@ fn a_clear_band_cannot_drop_the_level_when_either_sweep_reaches_stock() {
     assert_eq!(ls.remaining(&band, &mut prior), Some(36.5));
     for (first, again) in [(18.0, 10.0), (10.0, 18.0)] {
         let mut notes = Vec::new();
-        let kept = ls.reread_rings(&mut prior, &mut notes, Some(47.0), &feed_to(first), Some(&band), |_, _| {
+        let kept = ls.reread_rings(&mut prior, &mut notes, Some(47.0), &feed_to(first), Some(&band), false, |_, _| {
             Ok::<_, ()>(feed_to(again))
         }).expect("plans");
         assert!(kept.is_none(), "X{first} to X{again}: the raw plan must stand");
@@ -152,7 +152,7 @@ fn a_clear_band_cannot_drop_the_level_when_only_a_rapid_link_reaches_stock() {
     assert_eq!(ls.remaining(&band, &mut prior), Some(36.5));
     let far_feed = rect((Point2::new(27.0, -3.0), Point2::new(43.0, 3.0))).expect("far feed box");
     assert_eq!(ls.remaining(&far_feed, &mut prior), Some(36.5));
-    let kept = ls.reread_rings(&mut prior, &mut Vec::new(), Some(47.0), &path, Some(&band), |_, _| {
+    let kept = ls.reread_rings(&mut prior, &mut Vec::new(), Some(47.0), &path, Some(&band), false, |_, _| {
         Ok::<_, ()>(path.clone())
     }).expect("plans");
     assert!(kept.is_none(), "the rapid crosses the standing strip, so the raw top must stand");
@@ -180,7 +180,7 @@ fn a_clear_band_cannot_drop_the_level_when_an_arc_reaches_past_its_chord() {
     assert_eq!(ls.remaining(&band, &mut prior), Some(36.5));
     assert_eq!(ls.remaining(&chord_sweep, &mut prior), Some(36.5));
     assert!(standing.x.hypot(standing.y - 1.0) < ls.tool_r, "the arc apex reaches the standing cell");
-    let kept = ls.reread_rings(&mut prior, &mut Vec::new(), Some(47.0), &path, Some(&band), |_, _| {
+    let kept = ls.reread_rings(&mut prior, &mut Vec::new(), Some(47.0), &path, Some(&band), false, |_, _| {
         Ok::<_, ()>(path.clone())
     }).expect("plans");
     assert!(kept.is_none(), "the arc reaches standing stock past the chord, so the raw top must stand");
