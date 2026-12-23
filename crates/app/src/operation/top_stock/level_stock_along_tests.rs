@@ -182,3 +182,30 @@ fn a_second_plan_over_the_limit_says_that_it_is_too_long() {
     assert!(got.is_none());
     assert_eq!(notes, vec![BOX_READ_NOTE.to_owned()]);
 }
+
+/// #7370: a second plan with a new axial dive in place of the selected
+/// entry is not kept where only the read along the plan lowers the top.
+/// The box read keeps it, as before, and so does a dive of the first plan.
+#[test]
+fn a_replan_with_a_new_stand_in_dive_keeps_the_first_plan() {
+    let dive = "entry: the Arc entry is not taken on the link to Z 32.500 - axial dive into uncut stock instead at (0.000, 0.000) at the plunge feed";
+    assert!(is_stand_in_dive(dive));
+    let path = |noted: bool| {
+        let mut b = PathBuilder::new(Point3::new(0.0, 0.0, 36.0));
+        b.push(MoveKind::Feed, Point3::new(16.0, 16.0, 36.0), Some(100.0));
+        if noted {
+            b.note_once(dive);
+        }
+        b.finish()
+    };
+    let corner = Point2::new(18.75, -2.75);
+    let off = Point2::new(40.0, 40.0);
+    for (spot, first, second, kept) in [(corner, false, true, false), (corner, true, true, true), (corner, false, false, true), (off, false, true, true)] {
+        let (stock, mut prior) = standing_at(spot);
+        let mut notes = Vec::new();
+        let got = reader(&stock, 3.0)
+            .reread(&mut prior, &mut notes, Some(47.0), &path(first), |_, _| Ok::<_, ()>(path(second)), |p| p)
+            .expect("plans");
+        assert_eq!((got.is_some(), notes.is_empty()), (kept, true), "stock at {spot:?}, dive {first} then {second}");
+    }
+}

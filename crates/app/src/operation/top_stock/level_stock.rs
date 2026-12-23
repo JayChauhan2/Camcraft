@@ -14,6 +14,7 @@ mod swept_read;
 use swept_read::{BOX_READ_NOTE, sweep_top};
 pub use air_pass::AIR_PASS_NOTE;
 use crate::links::Approach;
+use crate::machining2d::is_stand_in_dive;
 use crate::machining3d::Entry3D;
 use crate::cl::{ArcPlane, Move, Toolpath};
 use crate::stock_sim::{LevelTop, SweptTop, Unproven};
@@ -193,7 +194,9 @@ impl LevelStock<'_> {
     /// kept only when its own sweep meets no stock over that top and over
     /// the Top (an entry can reach further from a lower first level).
     /// Otherwise `None` and a `Stock at start:` note: the arm keeps
-    /// `first` and `raw`. `None` too when nothing is laid. `plan` runs a
+    /// `first` and `raw`. `None` too when nothing is laid, and when only the
+    /// read along the plan lowers the top and the selected entry then does
+    /// not fit: more axial dives into stock than `first` has. `plan` runs a
     /// second time when the box of its first answer reads higher: the link
     /// then takes `raw`, as it did when that plan was refused.
     pub fn reread<T, E>(
@@ -254,7 +257,11 @@ impl LevelStock<'_> {
         let mut link = boxed;
         let mut again = plan(LaidTop { stock_top: Some(z), stay_down_top: Some(link) }, prior)?;
         let ceiling = raw.unwrap_or(f64::INFINITY);
+        let dives = |p: &Toolpath| p.notes.iter().filter(|n| is_stand_in_dive(n)).count();
         loop {
+            if z < boxed && dives(path_of(&again)) > dives(first) {
+                return Ok(None);
+            }
             let b = match swept_bounds(path_of(&again), self.tool_r) {
                 Ok(bounds) => bounds,
                 Err(why) => {
