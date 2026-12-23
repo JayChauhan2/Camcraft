@@ -33,6 +33,18 @@ fn the_capsules_of_an_arc_hold_its_sweep_and_stay_near_it() {
     }
 }
 
+/// A path of more capsules than the bound is too long; at the bound it is
+/// read.
+#[test]
+fn a_read_holds_no_more_capsules_than_its_bound() {
+    let grid = crate::stock_sim::Dexel::block(-10.0, -10.0, 10.0, 10.0, 36.5, 0.5).expect("grid");
+    let mut prior = PriorCell::of_grids(Some(grid), None);
+    let step = |k: u32| Point3::new(f64::from(k), 0.0, 36.0);
+    let path = Toolpath::new((0..5).map(|k| Move::new(MoveKind::Feed, step(k), step(k + 1), Some(100.0))).collect());
+    assert_eq!(sweep_top_within(&path, 1.0, &mut prior, 5), SweptTop::Top(36.5));
+    assert_eq!(sweep_top_within(&path, 1.0, &mut prior, 4), SweptTop::TooLong);
+}
+
 #[test]
 fn an_arc_that_ends_where_it_starts_counts_a_full_turn() {
     let p = Point3::new(5.0, 0.0, 36.0);

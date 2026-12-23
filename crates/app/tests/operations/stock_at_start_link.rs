@@ -8,12 +8,22 @@
 
 use super::*;
 
-const N: usize = 200;
+#[path = "stock_at_start_arc.rs"]
+mod arc;
 
-/// The stock 100 x 100 x 47 as one height for each 0.5 mm cell.
-struct Heights(Vec<f64>);
+/// A square stock to Z47, `n` cells of 0.5 mm wide, centred on the origin:
+/// one height for each cell.
+struct Heights {
+    n: usize,
+    z: Vec<f64>,
+}
 
 impl Heights {
+    fn new(wide: usize) -> Self {
+        let n = wide * 2;
+        Self { n, z: vec![47.0; n * n] }
+    }
+
     /// Cuts `path` with the R3 tool. The deepest axial engagement of each move.
     fn cut(&mut self, path: &ClPath) -> Vec<f64> {
         path.moves.iter().map(|m| {
@@ -23,15 +33,16 @@ impl Heights {
 
     fn chord(&mut self, a: Point3, b: Point3) -> f64 {
         let steps = ((b.x - a.x).hypot(b.y - a.y).max((b.z - a.z).abs()) / 0.25).ceil().max(1.0) as usize;
-        let cell = |v: f64| (((v + 50.0) / 0.5).floor().max(0.0) as usize).min(N);
+        let (n, half) = (self.n, self.n as f64 * 0.25);
+        let cell = |v: f64| (((v + half) / 0.5).floor().max(0.0) as usize).min(n);
         let mut deepest = 0.0_f64;
         for k in 0..=steps {
             let t = k as f64 / steps as f64;
             let (x, y, z) = (a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
-            for iy in cell(y - 3.0)..(cell(y + 3.0) + 1).min(N) {
-                for ix in cell(x - 3.0)..(cell(x + 3.0) + 1).min(N) {
-                    let (cx, cy) = (-49.75 + ix as f64 * 0.5, -49.75 + iy as f64 * 0.5);
-                    let h = &mut self.0[iy * N + ix];
+            for iy in cell(y - 3.0)..(cell(y + 3.0) + 1).min(n) {
+                for ix in cell(x - 3.0)..(cell(x + 3.0) + 1).min(n) {
+                    let (cx, cy) = (0.25 - half + ix as f64 * 0.5, 0.25 - half + iy as f64 * 0.5);
+                    let h = &mut self.z[iy * n + ix];
                     if (cx - x).hypot(cy - y) <= 3.0 && *h > z {
                         deepest = deepest.max(*h - z);
                         *h = z;
@@ -71,7 +82,7 @@ fn a_lower_level_read_does_not_make_auto_stay_down() {
         p
     };
     let clear = |leave: f64| ring(leave, Lead::None, Link::Clearance, Entry3D::Plunge, (47.0, 36.5, 20.0));
-    let mut stock = Heights(vec![47.0; N * N]);
+    let mut stock = Heights::new(100);
     stock.cut(&run(&world, &mut history, "FacePart", SrcRef::Entity("part".into()), face));
     stock.cut(&run(&world, &mut history, "Clear", source.clone(), clear(0.0)));
     stock.cut(&run(&world, &mut history, "Clear5", source.clone(), clear(5.0)));

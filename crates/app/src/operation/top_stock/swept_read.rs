@@ -16,6 +16,9 @@ use crate::stock_sim::{Capsule, SweptTop};
 pub(super) const BOX_READ_NOTE: &str = "Stock at start: the path is too long to read the stock along it, so the levels read the stock over \
      the whole box of the path. A pass at Top Z can run in air";
 
+/// The most capsules one read holds: a bound of its memory (80 MB).
+const MAX_CAPSULES: usize = 2_000_000;
+
 /// The capsules that hold the tool's disc of radius `r` along `mv` in XY:
 /// one for each chord, grown by the chord's sagitta on an XY arc that
 /// turns by `turn` or less. `None` for a vertical-plane arc and an arc
@@ -68,7 +71,11 @@ fn upright_arc_sweep(mv: &Move, r: f64) -> Option<Capsule> {
 /// The highest stock that the tool's disc of radius `r` can meet along
 /// `path`, rapids included, on the grid the program ahead leaves.
 pub(super) fn sweep_top(path: &Toolpath, r: f64, prior: &mut PriorCell) -> SweptTop {
-    let mut capsules = Vec::with_capacity(path.moves.len());
+    sweep_top_within(path, r, prior, MAX_CAPSULES)
+}
+
+fn sweep_top_within(path: &Toolpath, r: f64, prior: &mut PriorCell, max: usize) -> SweptTop {
+    let mut capsules = Vec::with_capacity(path.moves.len().min(max));
     for mv in &path.moves {
         match chord_sweeps(mv, r, arc_turn(mv)) {
             Some(chords) => capsules.extend(chords),
@@ -76,6 +83,9 @@ pub(super) fn sweep_top(path: &Toolpath, r: f64, prior: &mut PriorCell) -> Swept
                 Some(c) => capsules.push(c),
                 None => return SweptTop::NoReading,
             },
+        }
+        if capsules.len() > max {
+            return SweptTop::TooLong;
         }
     }
     prior.swept_top(&capsules)

@@ -13,7 +13,7 @@ mod air_pass;
 mod swept_read;
 use swept_read::{BOX_READ_NOTE, sweep_top};
 pub use air_pass::AIR_PASS_NOTE;
-use crate::links::{Approach, Link};
+use crate::links::Approach;
 use crate::machining3d::Entry3D;
 use crate::cl::{ArcPlane, Move, Toolpath};
 use crate::stock_sim::{LevelTop, SweptTop, Unproven};
@@ -42,12 +42,11 @@ pub(in crate::operation) struct LevelStock<'a> {
 }
 
 /// #7370: whether the levels of `params` may read the stock along the plan.
-/// A 2D Contour that can stay down and goes down on an arc keeps the box
-/// read: that arc bulges past the ring, into stock that the level over it
-/// left, so it must not follow a first level that cuts.
+/// A 2D Contour that goes down to its next level on an arc keeps the box
+/// read, with each level link: that arc runs past the ring, into stock that
+/// the level over it left, so it must not follow a first level that cuts.
 pub(in crate::operation) fn reads_along(params: &OpParams) -> bool {
-    !matches!(params, OpParams::Contour { entry, links, .. }
-        if matches!(links.level, Link::Auto | Link::KeepDown) && links.arm(*entry) == Entry3D::Arc)
+    !matches!(params, OpParams::Contour { entry, links, .. } if links.arm(*entry) == Entry3D::Arc)
 }
 
 impl LevelStock<'_> {
@@ -247,18 +246,27 @@ impl LevelStock<'_> {
             let both = (Point2::new(a.0.x.min(b.0.x), a.0.y.min(b.0.y)), Point2::new(a.1.x.max(b.1.x), a.1.y.max(b.1.y)));
             let wide = if inside { Some(LevelTop::Read(boxed)) } else { rect(both).and_then(|u| self.level(&u, prior)) };
             // The box of both plans reads another top than the link took.
-            if link < ceiling && wide != Some(LevelTop::Read(link)) {
+            if self.along && link < ceiling && wide != Some(LevelTop::Read(link)) {
                 link = ceiling;
                 again = plan(LaidTop { stock_top: Some(z), stay_down_top: Some(link) }, prior)?;
                 continue;
             }
             // Stock up to the Top is under the first level: it adds none.
+            // Where the box read must stand, both boxes read the same top.
             let kept = z.max(top);
+            let same = |w: f64| if self.along { w <= kept } else { w == z };
             let why = match (self.sweep(path_of(&again), prior), wide) {
                 (SweptTop::Top(s), _) if s <= kept => return Ok(Some(again)),
                 (SweptTop::Top(_), _) => Unproven::ReplanReachesStock,
-                (_, Some(LevelTop::Read(w))) if w <= kept => return Ok(Some(again)),
-                (_, Some(LevelTop::Read(_))) => Unproven::ReplanReachesStock,
+                (_, Some(LevelTop::Read(w))) if same(w) => return Ok(Some(again)),
+                // The box holds stock over the Top; the path was not read.
+                (SweptTop::TooLong, Some(LevelTop::Read(_))) => {
+                    if !notes.iter().any(|n| n == BOX_READ_NOTE) {
+                        notes.push(BOX_READ_NOTE.to_owned());
+                    }
+                    return Ok(None);
+                }
+                (_, Some(LevelTop::Read(w))) if w > z => Unproven::ReplanReachesStock,
                 (_, Some(LevelTop::Raw(_, why))) => why,
                 _ => Unproven::IncompleteCover,
             };

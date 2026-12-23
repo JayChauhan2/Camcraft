@@ -4,6 +4,7 @@
 use super::*;
 use crate::cl::{MoveKind, PathBuilder};
 use crate::geometry::Point3;
+use crate::links::Link;
 
 fn bounds(r: &Region) -> (Point2, Point2) {
     r.bounds().expect("bounds")
@@ -352,16 +353,19 @@ fn the_link_takes_the_box_read_and_the_raw_top_past_it() {
     }
 }
 
-/// #7370: a Contour that can stay down and goes down on an arc keeps the
-/// read over the box: its arc cuts past the ring.
+/// #7370: a Contour that goes to its next level on an arc keeps the read
+/// over the box with each level link: its arc cuts past the ring.
 #[test]
-fn an_arc_descent_that_stays_down_keeps_the_box_read() {
+fn an_arc_descent_keeps_the_box_read_with_each_level_link() {
     use crate::operation::{OpType, seed_params};
     for (level, entry, transition, along) in [
         (Link::Auto, Entry3D::Arc, None, false),
         (Link::KeepDown, Entry3D::Arc, None, false),
         (Link::KeepDown, Entry3D::Plunge, Some(Entry3D::Arc), false),
-        (Link::Clearance, Entry3D::Arc, None, true),
+        (Link::Clearance, Entry3D::Arc, None, false),
+        (Link::Retract, Entry3D::Plunge, Some(Entry3D::Arc), false),
+        (Link::Clearance, Entry3D::Ramp, Some(Entry3D::Arc), false),
+        (Link::Retract, Entry3D::Arc, Some(Entry3D::Ramp), true),
         (Link::KeepDown, Entry3D::Arc, Some(Entry3D::Plunge), true),
         (Link::Auto, Entry3D::Ramp, None, true),
     ] {
@@ -383,4 +387,48 @@ fn an_arc_descent_that_stays_down_keeps_the_box_read() {
         let kept = ls.reread(&mut prior, &mut Vec::new(), Some(47.0), &path, |_, _| Ok::<_, ()>(path.clone()), |p| p).expect("plans");
         assert_eq!(kept.is_some(), along, "stock at a corner of the box, along {along}");
     }
+}
+
+/// #7370: where the box read must stand, a replan is kept only when both
+/// boxes read the same top. Boxes at Z30 and then at Top Z36.5 are not the
+/// same: the raw top stands. The read along the plan keeps that replan.
+#[test]
+fn the_box_read_asks_for_the_same_top_in_both_boxes() {
+    for (second, along, kept) in [(36.5, false, false), (30.0, false, true), (36.5, true, true)] {
+        let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, 47.0)).facets.to_vec();
+        let mut g = crate::stock_sim::Dexel::block(-50.0, -50.0, 50.0, 50.0, 30.0, 0.5).expect("grid");
+        let k = g.col(Point2::new(20.25, 0.25)).expect("a cell");
+        g.set(k, second);
+        let mut prior = PriorCell::of_grids(Some(g), None);
+        let ls = LevelStock { along, ..reader(&stock, 3.0) };
+        let (mut notes, mut plans) = (Vec::new(), 0);
+        let got = ls
+            .reread(&mut prior, &mut notes, Some(47.0), &feed_to(10.0), |st, _| {
+                plans += 1;
+                assert_eq!(st.stock_top, Some(30.0));
+                Ok::<_, ()>(feed_to(18.0))
+            }, |p| p)
+            .expect("plans");
+        assert_eq!((got.is_some(), notes.is_empty()), (kept, kept), "stock at Z{second}, along {along}: {notes:?}");
+        assert!(along || plans == 1, "the box read plans one time: {plans}");
+        assert!(kept || notes[0].contains("reaches standing stock"), "{notes:?}");
+    }
+}
+
+/// #7370: a second plan that is too long to read, with stock over the Top
+/// in its box, says that it is too long and not that it meets that stock.
+#[test]
+fn a_second_plan_over_the_limit_says_that_it_is_too_long() {
+    let stock = crate::geometry::cube(Point3::new(-50.0, -50.0, 0.0), Point3::new(50.0, 50.0, 47.0)).facets.to_vec();
+    let mut g = crate::stock_sim::Dexel::block(-50.0, -50.0, 50.0, 50.0, 36.5, 0.1).expect("grid");
+    let k = g.col(Point2::new(49.95, 49.95)).expect("a corner cell");
+    g.set(k, 47.0);
+    let mut prior = PriorCell::of_grids(Some(g), None);
+    let long = Toolpath::new((0..60_000).map(|_| Move::new(MoveKind::Feed, Point3::new(-1.0, 0.0, 36.0), Point3::new(5.5, 5.5, 36.0), Some(100.0))).collect());
+    let mut notes = Vec::new();
+    let got = reader(&stock, 45.0)
+        .reread(&mut prior, &mut notes, Some(47.0), &feed_to(1.0), |_, _| Ok::<_, ()>(long.clone()), |p| p)
+        .expect("plans");
+    assert!(got.is_none());
+    assert_eq!(notes, vec![BOX_READ_NOTE.to_owned()]);
 }
