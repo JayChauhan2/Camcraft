@@ -46,8 +46,15 @@ pub(in crate::operation) struct LevelStock<'a> {
 /// A 2D Contour that goes down to its next level on an arc keeps the box
 /// read, with each level link: that arc runs past the ring, into stock that
 /// the level over it left, so it must not follow a first level that cuts.
+/// Each arm with an Arc entry keeps the box read too: where the arc has no
+/// room or no lead-in, the tool dives axially, and a lower first level puts
+/// that dive into stock.
 pub(in crate::operation) fn reads_along(params: &OpParams) -> bool {
-    !matches!(params, OpParams::Contour { entry, links, .. } if links.arm(*entry) == Entry3D::Arc)
+    match params {
+        OpParams::Contour { entry, links, .. } => *entry != Entry3D::Arc && links.arm(*entry) != Entry3D::Arc,
+        OpParams::Offset2D { entry, .. } | OpParams::Adaptive2D { entry, .. } | OpParams::Circular { entry, .. } => *entry != Entry3D::Arc,
+        _ => true,
+    }
 }
 
 impl LevelStock<'_> {

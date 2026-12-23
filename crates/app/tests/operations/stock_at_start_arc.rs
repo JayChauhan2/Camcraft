@@ -3,8 +3,8 @@
 //! stock that the first level left. These Contours keep the read over the
 //! box of the path, so the first level stays at Top and that arc is shallow.
 //! The pins measure the axial engagement of each move.
-//! An Arc entry that does not fit on a lower first level is an axial dive
-//! into stock: there too the first level stays at Top.
+//! An Arc entry with no lead-in or no room is an axial dive: on a lower
+//! first level it goes into stock, so there too the first level stays at Top.
 //! Provenance: original synthetic frame (the block of
 //! `stock_at_start_levels` with a square through hole).
 //! Gate map: covers app::operation (top_stock::level_stock).
@@ -93,11 +93,12 @@ fn an_arc_transition_that_lifts_cuts_no_deeper_than_the_stepdown() {
 }
 
 /// Stock to leave 2.5, no lead, entry Arc, transition Ramp, in a band of
-/// 10 mm. On a first level at Z32.5 the Arc entry does not fit in the hole
-/// of the frame: the tool dives 4 mm into stock. With the first level at
-/// Top the ramp goes into that stock, and no axial move cuts deep.
+/// 10 mm. The Arc entry has no lead-in, so the tool dives at the start of
+/// the ring. On a first level at Z32.5 it dives 4 mm into stock. With the
+/// first level at Top the ramp goes into that stock, and no axial move cuts
+/// deep.
 #[test]
-fn an_arc_entry_that_does_not_fit_lower_keeps_the_top_level() {
+fn an_arc_entry_that_dives_keeps_the_top_level() {
     let (path, depths) = cut_beside_rings(&[0.0, 4.0], |p| {
         if let OpParams::Contour { stock_to_leave, lead, entry, links, .. } = p {
             (*stock_to_leave, *lead, *entry) = (2.5, Lead::None, Entry3D::Arc);

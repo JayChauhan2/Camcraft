@@ -104,7 +104,8 @@ fn the_link_takes_the_box_read_and_the_raw_top_past_it() {
 }
 
 /// #7370: a Contour that goes to its next level on an arc keeps the read
-/// over the box with each level link: its arc cuts past the ring.
+/// over the box with each level link: its arc cuts past the ring. Each arm
+/// with an Arc entry keeps it too.
 #[test]
 fn an_arc_descent_keeps_the_box_read_with_each_level_link() {
     use crate::operation::{OpType, seed_params};
@@ -115,8 +116,8 @@ fn an_arc_descent_keeps_the_box_read_with_each_level_link() {
         (Link::Clearance, Entry3D::Arc, None, false),
         (Link::Retract, Entry3D::Plunge, Some(Entry3D::Arc), false),
         (Link::Clearance, Entry3D::Ramp, Some(Entry3D::Arc), false),
-        (Link::Retract, Entry3D::Arc, Some(Entry3D::Ramp), true),
-        (Link::KeepDown, Entry3D::Arc, Some(Entry3D::Plunge), true),
+        (Link::Retract, Entry3D::Arc, Some(Entry3D::Ramp), false),
+        (Link::KeepDown, Entry3D::Arc, Some(Entry3D::Plunge), false),
         (Link::Auto, Entry3D::Ramp, None, true),
     ] {
         let mut p = seed_params(OpType::Contour.ordinal());
@@ -125,7 +126,15 @@ fn an_arc_descent_keeps_the_box_read_with_each_level_link() {
         }
         assert_eq!(reads_along(&p), along, "{level:?} {entry:?} {transition:?}");
     }
-    assert!(reads_along(&seed_params(OpType::Adaptive2D.ordinal())));
+    for kind in [OpType::Offset2D, OpType::Adaptive2D, OpType::Circular] {
+        for (chosen, along) in [(Entry3D::Plunge, true), (Entry3D::Ramp, true), (Entry3D::Helix, true), (Entry3D::Arc, false)] {
+            let mut p = seed_params(kind.ordinal());
+            if let OpParams::Offset2D { entry, .. } | OpParams::Adaptive2D { entry, .. } | OpParams::Circular { entry, .. } = &mut p {
+                *entry = chosen;
+            }
+            assert_eq!(reads_along(&p), along, "{kind:?} {chosen:?}");
+        }
+    }
     let path = {
         let mut b = PathBuilder::new(Point3::new(0.0, 0.0, 36.0));
         b.push(MoveKind::Feed, Point3::new(16.0, 16.0, 36.0), Some(100.0));
