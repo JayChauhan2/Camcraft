@@ -10,7 +10,11 @@
 //! codes for these steps on the same control, so the post never has a constant for them. A key
 //! that is not stated is a step the machine file does not say how to do: the post refuses a
 //! transfer that uses that step, by name. An unknown key, or a value that is not one word, is
-//! refused when the file is read.
+//! refused when the file is read. Two more readings refuse the file too (#7357 item 2): opposite
+//! steps must state different words (`clamp` and `unclamp`, `sync_on` and `sync_off` - one word
+//! for both posts a transfer that fights itself), and `phase_address` must be one address letter
+//! that is not a code letter (`M`, `T`, `S`, `F`): the post writes the angle behind the address,
+//! and `M25.` reads as M code 25, not as an angle.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -133,6 +137,46 @@ pub(super) fn parse(v: Option<&Value>, id: &str) -> Result<Option<TransferCodes>
                     "machine file: work_spindle '{id}': transfer {key} must be one control word (such as M123), not {other}"
                 ));
             }
+        }
+    }
+    // #7357 item 2: opposite actions must state different words. The post writes `clamp` to
+    // close the receiving chuck and `unclamp` to open it, and `sync_on`/`sync_off` to start and
+    // to stop the synchronism; one word for both steps posts a transfer that fights itself -
+    // the chuck stays shut through the approach. The file states both words, so the file is
+    // wrong, and the read refuses it instead of posting the wrong program.
+    for (a, b, pair) in [
+        (out.clamp.as_deref(), out.unclamp.as_deref(), "clamp and unclamp"),
+        (out.sync_on.as_deref(), out.sync_off.as_deref(), "sync_on and sync_off"),
+    ] {
+        if let (Some(x), Some(y)) = (a, b) {
+            if x.eq_ignore_ascii_case(y) {
+                return Err(format!(
+                    "machine file: work_spindle '{id}': transfer {pair} state the same word '{x}' - opposite actions must differ, or the posted transfer runs one word to do both"
+                ));
+            }
+        }
+    }
+    // The post writes the angle behind `phase_address` (`R25.`). The address must be one
+    // letter, and not a letter that forms a code word of its own: `M25.` reads as M code 25,
+    // `T25.` as tool 25 - the angle would post as a command with another meaning (#7357 item 2).
+    if let Some(a) = out.phase_address.as_deref() {
+        let letters: Vec<char> = a.chars().collect();
+        if letters.len() != 1 || !letters[0].is_ascii_alphabetic() {
+            return Err(format!(
+                "machine file: work_spindle '{id}': transfer phase_address '{a}' is not one address letter (such as R) - the post writes the angle behind the address, so any other value posts as a wrong word"
+            ));
+        }
+        let hazard = match a.to_ascii_uppercase().as_str() {
+            "M" => Some("an M code (M25. reads as code 25)"),
+            "T" => Some("a tool call (T25. reads as tool 25)"),
+            "S" => Some("a speed word (S25. reads as speed 25)"),
+            "F" => Some("a feed word (F25. reads as feed 25)"),
+            _ => None,
+        };
+        if let Some(h) = hazard {
+            return Err(format!(
+                "machine file: work_spindle '{id}': transfer phase_address '{a}' posts the angle as {h}, not as an angle - state an address letter such as R"
+            ));
         }
     }
     Ok(Some(out))

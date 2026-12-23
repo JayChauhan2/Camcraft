@@ -573,3 +573,37 @@ section 11): it would refuse a file that states every word correctly, and the pl
 is gone once the stated words post. The format still states one word per step; a control that
 needs a separate select word written before the start code cannot be stated, and section 11's
 "not covered" holds for that machine - its sections post the plain codes, as today.
+
+## 17. The transfer words refuse a file that fights itself (blocker item 2 of #7357)
+
+**Chosen:** `transfer_codes::parse` (`crates/post/src/machine/transfer_codes.rs`) refuses the
+machine file, by the spindle's id, when
+
+- `clamp` and `unclamp` state the same word, or `sync_on` and `sync_off` state the same word
+  (compared case-insensitively): opposite actions must differ;
+- `phase_address` is not one address letter: the post writes the angle behind the address
+  (`R25.`), so a digit, a point or a second letter posts as a wrong word;
+- `phase_address` is `M`, `T`, `S` or `F`: letter plus angle posts as a complete control word
+  with another meaning - `M25.` reads as M code 25, `T25.` as tool 25, `S25.` as speed 25,
+  `F25.` as feed 25 (the four code addresses of the published G-code standards and the
+  machine-tool handbooks).
+
+The pins are the extended refusals in
+`the_transfer_block_reads_from_the_machine_file_and_a_bad_one_is_refused`
+(`crates/post/tests/script_dialects/lathe_sub_spindle.rs`), including the valid reading
+(`R`, one word per step).
+
+**Why:** with `clamp` = `unclamp` the file loads without a word, and the posted transfer then
+closes the receiving chuck before the approach (blocker item 2): the chuck never opens, and the
+bar drives onto it. A bare `M` phase address posts `M703 M25.` - the control reads `M25.` as a
+miscellaneous code, not as an angle, and runs a random code mid-transfer. Both are silent wrong
+output; both are machine-file mistakes the read can see, so the read refuses them (validate
+early, Prime Directive).
+
+**Dropped:** refusing the equal words only at post time (the post would have to re-check what
+the file already said wrong); and a general allow-list of address letters (`R`, `P`, `Q` only):
+the format is machine data, a control family may state another address letter, and the four
+refused letters are the ones the published standards define as code addresses. Other letters
+that form code words on some control (for example `H`, `D`, `N`, `O`) are not refused here: the
+item names the code-address class of the lathe standards, and a wider set needs per-family
+knowledge the format does not carry.

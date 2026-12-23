@@ -252,6 +252,27 @@ fn the_transfer_block_reads_from_the_machine_file_and_a_bad_one_is_refused() {
         let err = parse_mch(&file(bad.clone())).expect_err("refused");
         assert!(err.contains("transfer") && err.contains(word) && err.contains("'sub'"), "{bad}: {err}");
     }
+    // #7357 item 2: opposite actions must state different words, and a phase address must be
+    // one address letter that is not a code letter. The equal words load today and post a
+    // transfer that closes the receiving chuck where the program means to open it.
+    for (bad, word) in [
+        (json!({ "clamp": "M711", "unclamp": "M711" }), "clamp and unclamp"),
+        (json!({ "clamp": "m711", "unclamp": "M711" }), "clamp and unclamp"),
+        (json!({ "sync_on": "M701", "sync_off": "M701" }), "sync_on and sync_off"),
+        (json!({ "phase_address": "M" }), "phase_address"),
+        (json!({ "phase_address": "T" }), "phase_address"),
+        (json!({ "phase_address": "M25" }), "phase_address"),
+        (json!({ "phase_address": "R2" }), "phase_address"),
+    ] {
+        let err = parse_mch(&file(bad.clone())).expect_err("refused");
+        assert!(err.contains("transfer") && err.contains(word) && err.contains("'sub'"), "{bad}: {err}");
+    }
+    // The valid readings keep their words: R is an address letter, and one word per step.
+    let ok = parse_mch(&file(json!({ "clamp": "M711", "unclamp": "M712", "phase_address": "R" }))).expect("valid");
+    let t = ok.work_spindles[1].transfer.clone().expect("stated");
+    assert_eq!(t.clamp.as_deref(), Some("M711"));
+    assert_eq!(t.unclamp.as_deref(), Some("M712"));
+    assert_eq!(t.phase_address.as_deref(), Some("R"));
 }
 
 #[test]
