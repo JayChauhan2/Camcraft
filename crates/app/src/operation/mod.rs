@@ -99,7 +99,7 @@ mod finish_links;
 mod stamp_6124;
 mod stamp_6168; mod stamp_7026;
 mod stamp_6548;
-mod stamp_7117; mod stamp_7342; mod stamp_7346; mod stamp_7370; mod stamp_7442; mod stamp_7498; mod stamp_6594;
+mod stamp_7117; mod stamp_7342; mod stamp_7346; mod stamp_7370; mod stamp_7442; mod stamp_7498; mod stamp_6594; mod stamp_8127;
 mod stamp_deburr;
 mod stamp_tool;
 mod stamp_deburr_holder;
@@ -342,7 +342,7 @@ pub use carried_stock::{CARRIED_OUTSIDE_DECLARED, CARRIED_OUTSIDE_NOTED, carried
 pub(crate) use drill_prior::reads_prior;
 mod plunge_solid;
 mod predrilled_typed;
-pub use predrilled_typed::{TYPED_HOLE_NEEDS_ENTRY, TYPED_HOLE_POCKET_ONLY, TYPED_HOLE_POSED};
+pub use predrilled_typed::{TYPED_HOLE_NEEDS_ENTRY, TYPED_HOLE_NOT_CENTER_CUTTING, TYPED_HOLE_POCKET_ONLY, TYPED_HOLE_POSED};
 mod predrilled_entry;
 pub mod rest_op;
 pub use rest_op::REST_PREDRILLED;

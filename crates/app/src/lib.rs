@@ -164,6 +164,10 @@ mod prefs_setups;
 mod prefs_library;
 // #3812: the external MCP servers of prefs.json.
 mod prefs_mcp;
+// #7558: the mouse wheel settings of prefs.json.
+mod prefs_wheel;
+// #7947: the serde layout of prefs.json, split from prefs.rs.
+mod prefs_disk;
 // #2428: startup update check against GitHub Releases (native only for HTTP).
 pub mod update_check;
 pub mod recent;
@@ -226,6 +230,8 @@ pub mod part_in_spindle;
 pub mod setup_sheet;
 // #320: a setup's stock source - its own, or what the setup before leaves.
 pub mod setup_stock;
+// #8078: an own stock that is a copy, and that its source stock outgrew.
+pub mod setup_stock_copy;
 // #406: the incoming stock's sheet for the viewport.
 pub mod setup_stock_view;
 // #406 (hand check of #519): the incoming stock closed into a block.
