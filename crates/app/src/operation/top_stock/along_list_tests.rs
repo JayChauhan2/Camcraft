@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::links::Compensation;
-use crate::machining2d::{ContourFinish, RestParams, RestSource};
+use crate::machining2d::{ContourFinish, CornerRelief, CornerReliefKind, RestParams, RestSource};
 use crate::operation::{ChainOverride, OpType, Tilt, seed_params};
 
 fn seed(kind: OpType, chosen: Entry3D) -> OpParams {
@@ -92,6 +92,10 @@ fn chain_row() -> ChainOverride {
     ChainOverride { entity: "part".into(), chain: crate::geometry::sketch_chains::ChainId(1), side: None, reverse: true }
 }
 
+fn relief() -> CornerRelief {
+    CornerRelief { kind: CornerReliefKind::Dogbone, ..Default::default() }
+}
+
 fn rest_params() -> RestParams {
     RestParams { source: RestSource::default(), previous_tool_diameter: 12.0, previous_corner_radius: 0.0, previous_stock_to_leave: 0.0, allowance: 0.0 }
 }
@@ -112,7 +116,7 @@ fn the_offset_adaptive_and_circular_settings_that_read_along_the_plan() {
         let base = seed(OpType::Offset2D, entry);
         check(&base, LADDER, LADDER_REFUSED);
         check(&base, &[set!(Offset2D, blend_turns, true)], &[
-            set!(Offset2D, entry, Entry3D::Plunge), set!(Offset2D, entry, Entry3D::Arc), set!(Offset2D, blend_radius, Some(1.0)),
+            set!(Offset2D, entry, Entry3D::Plunge), set!(Offset2D, entry, Entry3D::Arc), set!(Offset2D, blend_radius, Some(1.0)), set!(Offset2D, corner_relief, relief()),
             set!(Offset2D, tilt, TILT), set!(Offset2D, pass_start, PassStart::Outside),
             ("a picked start", |p| if let OpParams::Offset2D { picks, .. } = p { picks.start.push(pick()) }),
         ]);
@@ -128,7 +132,7 @@ fn the_offset_adaptive_and_circular_settings_that_read_along_the_plan() {
     check(&base, LADDER, LADDER_REFUSED);
     check(&base, &[set!(Adaptive2D, blend_turns, true)], &[
         set!(Adaptive2D, entry, Entry3D::Plunge), set!(Adaptive2D, entry, Entry3D::Arc), set!(Adaptive2D, entry, Entry3D::Ramp),
-        set!(Adaptive2D, method, AdaptiveMethod::Trochoidal), set!(Adaptive2D, blend_radius, Some(1.0)),
+        set!(Adaptive2D, method, AdaptiveMethod::Trochoidal), set!(Adaptive2D, blend_radius, Some(1.0)), set!(Adaptive2D, corner_relief, relief()),
         set!(Adaptive2D, rest, Some(rest_params())), set!(Adaptive2D, tilt, TILT), set!(Adaptive2D, pass_start, PassStart::Outside),
         ("a picked start", |p| if let OpParams::Adaptive2D { picks, .. } = p { picks.start.push(pick()) }),
     ]);
