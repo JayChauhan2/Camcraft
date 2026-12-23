@@ -1,8 +1,7 @@
 //! #7370: pins of the level read along the plan: arcs, the limits and
-//! their notes, the second plan, and the Contours that keep the box read.
+//! their notes, the second plan, and the settings that keep the box read.
 
 use super::*;
-use crate::links::Link;
 
 fn reader(stock: &[Triangle], tool_r: f64) -> LevelStock<'_> {
     LevelStock { upright: true, boxed: true, declared: Some(stock), part: stock, analytic: true, top: Some(36.5), tool_r, doubt: None, along: true }
@@ -103,38 +102,9 @@ fn the_link_takes_the_box_read_and_the_raw_top_past_it() {
     }
 }
 
-/// #7370: a Contour that goes to its next level on an arc keeps the read
-/// over the box with each level link: its arc cuts past the ring. Each arm
-/// with an Arc entry keeps it too.
+/// #7370: only a listed setting reads along the plan; `reread_box` never does.
 #[test]
-fn an_arc_descent_keeps_the_box_read_with_each_level_link() {
-    use crate::operation::{OpType, seed_params};
-    for (level, entry, transition, along) in [
-        (Link::Auto, Entry3D::Arc, None, false),
-        (Link::KeepDown, Entry3D::Arc, None, false),
-        (Link::KeepDown, Entry3D::Plunge, Some(Entry3D::Arc), false),
-        (Link::Clearance, Entry3D::Arc, None, false),
-        (Link::Retract, Entry3D::Plunge, Some(Entry3D::Arc), false),
-        (Link::Clearance, Entry3D::Ramp, Some(Entry3D::Arc), false),
-        (Link::Retract, Entry3D::Arc, Some(Entry3D::Ramp), false),
-        (Link::KeepDown, Entry3D::Arc, Some(Entry3D::Plunge), false),
-        (Link::Auto, Entry3D::Ramp, None, true),
-    ] {
-        let mut p = seed_params(OpType::Contour.ordinal());
-        if let OpParams::Contour { entry: e, links, .. } = &mut p {
-            (*e, links.level, links.transition) = (entry, level, transition);
-        }
-        assert_eq!(reads_along(&p), along, "{level:?} {entry:?} {transition:?}");
-    }
-    for kind in [OpType::Offset2D, OpType::Adaptive2D, OpType::Circular] {
-        for (chosen, along) in [(Entry3D::Plunge, true), (Entry3D::Ramp, true), (Entry3D::Helix, true), (Entry3D::Arc, false)] {
-            let mut p = seed_params(kind.ordinal());
-            if let OpParams::Offset2D { entry, .. } | OpParams::Adaptive2D { entry, .. } | OpParams::Circular { entry, .. } = &mut p {
-                *entry = chosen;
-            }
-            assert_eq!(reads_along(&p), along, "{kind:?} {chosen:?}");
-        }
-    }
+fn the_box_read_stands_where_the_setting_is_not_listed() {
     let path = {
         let mut b = PathBuilder::new(Point3::new(0.0, 0.0, 36.0));
         b.push(MoveKind::Feed, Point3::new(16.0, 16.0, 36.0), Some(100.0));
@@ -145,6 +115,8 @@ fn an_arc_descent_keeps_the_box_read_with_each_level_link() {
         let ls = LevelStock { along, ..reader(&stock, 3.0) };
         let kept = ls.reread(&mut prior, &mut Vec::new(), Some(47.0), &path, |_, _| Ok::<_, ()>(path.clone()), |p| p).expect("plans");
         assert_eq!(kept.is_some(), along, "stock at a corner of the box, along {along}");
+        let kept = ls.reread_box(&mut prior, &mut Vec::new(), Some(47.0), &path, |_, _| Ok::<_, ()>(path.clone()), |p| p).expect("plans");
+        assert!(kept.is_none(), "stock at a corner of the box, the read over the box");
     }
 }
 

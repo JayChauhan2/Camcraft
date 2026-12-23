@@ -1,0 +1,101 @@
+//! #7370: the list of the settings whose levels read the stock along the plan.
+//! A lower first level takes away a pass at Top that can hide a fault of the
+//! generator under it, so a setting is on the list only when a sweep of
+//! generated paths showed no move over the stepdown and no axial dive that
+//! the read over the box does not have. Each other setting keeps the read
+//! over the box, and its moves. Provenance: our own design notes and
+//! measurements; no vendor material.
+
+use super::super::super::OpParams;
+use crate::links::{Approach, Link, Links};
+use crate::machining2d::{AdaptiveMethod, Lead, PassStart, Side};
+use crate::machining3d::Entry3D;
+
+/// Whether the levels of `params` read the stock along the plan. Each field
+/// of a listed kind is named, so a new field does not compile before it has
+/// its place here. A new value of a field, and a new kind, are not listed.
+pub(in crate::operation) fn reads_along(params: &OpParams) -> bool {
+    match params {
+        OpParams::Contour {
+            floor_stock, stock_to_leave: _, clearance_z: _, retract_z: _, top_z: _, bottom_z: _, stepdown: _, feed: _, plunge_feed: _,
+            climb: _, side, lead, tolerance: _, tab_count, tab_width: _, tab_height: _, entry, helix_radius: _, blend_turns,
+            blend_radius: _, links, tilt, chain_overrides, finish, finish_feed, picks,
+        } => {
+            let Approach { equal_steps, overlap, lead_out, ext_in, .. } = links.approach;
+            matches!(entry, Entry3D::Ramp | Entry3D::Helix)
+                && matches!(links.level, Link::Auto | Link::KeepDown | Link::Clearance | Link::Retract)
+                && links.pass == Links::PLANAR.pass
+                && listed_links(links, Approach { equal_steps, overlap, lead_out, ext_in, ..Approach::DEFAULT })
+                && matches!(side, Side::Outside | Side::Auto)
+                && matches!(lead, Lead::None | Lead::Linear { .. } | Lead::Perpendicular { .. })
+                && *floor_stock == 0.0
+                && *tab_count == 0
+                && !*blend_turns
+                && tilt.is_none()
+                && chain_overrides.is_empty()
+                && finish.is_none()
+                && finish_feed.is_none()
+                && *picks == Default::default()
+        }
+        OpParams::Offset2D {
+            stepover: _, stock_to_leave: _, clearance_z: _, retract_z: _, top_z: _, bottom_z: _, stepdown: _, feed: _, plunge_feed: _,
+            climb: _, entry, helix_radius: _, links, blend_turns: _, blend_radius, corner_relief, tilt, pass_start, picks,
+        } => {
+            matches!(entry, Entry3D::Ramp | Entry3D::Helix)
+                && listed_ladder(links)
+                && blend_radius.is_none()
+                && *corner_relief == Default::default()
+                && tilt.is_none()
+                && *pass_start == PassStart::Auto
+                && *picks == Default::default()
+        }
+        OpParams::Adaptive2D {
+            stepover: _, stock_to_leave: _, clearance_z: _, retract_z: _, top_z: _, bottom_z: _, stepdown: _, feed: _, plunge_feed: _,
+            climb: _, entry, helix_radius: _, links, optimal_load: _, method, troch: _, blend_turns: _, blend_radius, rest,
+            corner_relief, tilt, pass_start, picks,
+        } => {
+            matches!(entry, Entry3D::Helix)
+                && listed_ladder(links)
+                && *method == AdaptiveMethod::Spiral
+                && blend_radius.is_none()
+                && rest.is_none()
+                && *corner_relief == Default::default()
+                && tilt.is_none()
+                && *pass_start == PassStart::Auto
+                && *picks == Default::default()
+        }
+        OpParams::Circular {
+            center: _, radius: _, vault, pass_start, stepover: _, stock_to_leave: _, clearance_z: _, retract_z: _, top_z: _, bottom_z: _,
+            stepdown: _, feed: _, plunge_feed: _, climb: _, entry, helix_radius: _, links, tilt, picks,
+        } => {
+            matches!(entry, Entry3D::Ramp | Entry3D::Helix)
+                && listed_ladder(links)
+                && !*vault
+                && *pass_start == PassStart::Auto
+                && tilt.is_none()
+                && *picks == Default::default()
+        }
+        _ => false,
+    }
+}
+
+/// The links of a 2D Offset, 2D Adaptive or Circular.
+fn listed_ladder(links: &Links) -> bool {
+    matches!(links.level, Link::KeepDown | Link::Clearance | Link::Retract)
+        && matches!(links.pass, Link::KeepDown | Link::Clearance | Link::Retract)
+        && listed_links(links, Approach::DEFAULT)
+}
+
+/// The descent to the next level, and an approach that is `approach` in
+/// each field: a field that no sweep moved must have its default.
+fn listed_links(links: &Links, approach: Approach) -> bool {
+    let Links { transition, ramp_angle: _, helix_pitch, level: _, pass: _, max_stay_down, approach: stated } = links;
+    matches!(transition, None | Some(Entry3D::Plunge | Entry3D::Ramp | Entry3D::Helix))
+        && *helix_pitch == 0.0
+        && *max_stay_down == 0.0
+        && *stated == approach
+}
+
+#[cfg(test)]
+#[path = "along_list_tests.rs"]
+mod tests;

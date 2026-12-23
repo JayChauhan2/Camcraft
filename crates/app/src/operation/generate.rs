@@ -448,7 +448,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // read (`top_stock::LevelStock`). Upright frames only.
     let ls = super::top_stock::LevelStock {
         upright: frame.is_none(), boxed: stock_aabb.is_some(), declared: stock_facets.as_deref(), part: &material.facets,
-        analytic: analytic_stock, top: hl.top, tool_r: d * 0.5, doubt: stock_doubt, along: super::top_stock::reads_along(&params),
+        analytic: analytic_stock, top: hl.top, tool_r: d * 0.5, doubt: stock_doubt, along: tool.center_cutting && super::top_stock::reads_along(&params),
     };
     // The bar the turning kinds approach from (#130), read once.
     let (turn_stock, turn_note) = super::turning_stock::read(&params, &material.facets, stock_facets.as_deref());
@@ -686,14 +686,14 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     open_centerline = true;
                 }
                 let plan = plan_res?;
-                // #6555 (S2): the levels read the stock at the start along
+                // #6555 (S2): the levels read the stock at the start over the box of
                 // the first plan, then plan once more (`LevelStock::reread`).
                 let again = ls.may_read(&verify_prior).then(|| (plan.clone(), area.clone()));
                 let mut carry = |reach: &Region, candidate: &Toolpath| ls.carry_need(reach, candidate, &mut verify_prior);
                 let mut got = super::contour_sketch::generate_plan(plan, &cp, *side, *climb, area.take(), d, comp_name, avoid_spec.as_ref(), &mut carry)?;
                 if let Some((plan, a)) = again {
                     let raw = cp.links.approach.stock_top;
-                    match ls.reread(&mut verify_prior, &mut lv, raw, &got.1, |st, prior| {
+                    match ls.reread_box(&mut verify_prior, &mut lv, raw, &got.1, |st, prior| {
                         st.lay(&mut cp.links.approach);
                         let mut carry = |reach: &Region, candidate: &Toolpath| ls.carry_need(reach, candidate, prior);
                         super::contour_sketch::generate_plan(plan.clone(), &cp, *side, *climb, a.clone(), d, comp_name, avoid_spec.as_ref(), &mut carry)
@@ -719,9 +719,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 };
                 let ctx = area.take().ok_or_else(|| unreached("contour open boundary"))?;
                 let mut path = super::contour_open::open_pass(&base, &ctx, &cp, avoid_spec.as_ref())?;
-                // #6555 (S2): the levels read the stock at the start where the run goes.
+                // #6555 (S2): the levels read the stock at the start over the box the run sweeps.
                 let raw = cp.links.approach.stock_top;
-                match ls.reread(&mut verify_prior, &mut lv, raw, &path, |st, _| { st.lay(&mut cp.links.approach); super::contour_open::open_pass(&base, &ctx, &cp, avoid_spec.as_ref()) }, |p| p)? {
+                match ls.reread_box(&mut verify_prior, &mut lv, raw, &path, |st, _| { st.lay(&mut cp.links.approach); super::contour_open::open_pass(&base, &ctx, &cp, avoid_spec.as_ref()) }, |p| p)? {
                     Some(p) => { lk = cp.links; path = p; }
                     None => cp.links.approach.stock_top = raw,
                 }
@@ -950,7 +950,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     // #7276: with open picks, only the complete plan can prove the
                     // level is clear. Read both plans with the rings, runs and links joined.
                     if !runs.is_empty() && raw.is_some_and(|z| z > cp.top_z + Z_TOL)
-                        && let Some((again, again_tabs, next)) = ls.reread(&mut verify_prior, &mut lv, raw, &path, |st, prior| {
+                        && let Some((again, again_tabs, next)) = ls.reread_box(&mut verify_prior, &mut lv, raw, &path, |st, prior| {
                             let mut next = cp.clone();
                             st.lay(&mut next.links.approach);
                             next.links.approach.material_top = None;

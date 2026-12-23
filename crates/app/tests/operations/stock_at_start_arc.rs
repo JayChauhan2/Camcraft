@@ -5,6 +5,8 @@
 //! The pins measure the axial engagement of each move.
 //! An Arc entry with no lead-in or no room is an axial dive: on a lower
 //! first level it goes into stock, so there too the first level stays at Top.
+//! With Blend turns and Keep down, the ramp to the second level runs a sharp
+//! corner that the first level rounded: the level at Top stays there as well.
 //! Provenance: original synthetic frame (the block of
 //! `stock_at_start_levels` with a square through hole).
 //! Gate map: covers app::operation (top_stock::level_stock).
@@ -111,4 +113,28 @@ fn an_arc_entry_that_dives_keeps_the_top_level() {
     }
     assert!(!path.notes.iter().any(|n| camcraft_app::machining2d::is_stand_in_dive(n)), "{:?}", path.notes);
     assert_eq!(levels(&path), vec![36.5, 32.5, 28.5, 26.0], "{:?}", path.notes);
+}
+
+/// Stock to leave 2.5, no lead, transition Ramp, level link Keep down and
+/// Blend turns, in a band of 11 mm. Without the level at Top the ramp from
+/// Z32.5 to Z28.5 cuts 7.024 mm in the corners of the ring in the hole. The
+/// same Contour with sharp corners has no level at Top, and stays in the
+/// stepdown.
+#[test]
+fn a_stay_down_ramp_on_blended_corners_keeps_the_top_level() {
+    for (blend, chosen, expected) in [
+        (true, Entry3D::Plunge, &[36.5, 32.5, 28.5, 26.0][..]),
+        (true, Entry3D::Ramp, &[36.5, 32.5, 28.5, 26.0][..]),
+        (false, Entry3D::Ramp, &[32.5, 28.5, 26.0][..]),
+    ] {
+        let (path, depths) = cut_beside_rings(&[0.0, 5.0], |p| {
+            if let OpParams::Contour { stock_to_leave, lead, entry, links, blend_turns, .. } = p {
+                (*stock_to_leave, *lead, *entry, *blend_turns) = (2.5, Lead::None, chosen, blend);
+                (links.level, links.transition) = (Link::KeepDown, Some(Entry3D::Ramp));
+            }
+        });
+        let deepest = depths.iter().copied().fold(0.0, f64::max);
+        assert!(deepest <= 4.0 + 1e-6, "blend {blend}, {chosen:?}: a move cuts {deepest:.3} mm deep");
+        assert_eq!(levels(&path), expected, "blend {blend}, {chosen:?}: {:?}", path.notes);
+    }
 }

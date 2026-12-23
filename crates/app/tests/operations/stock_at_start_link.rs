@@ -118,7 +118,8 @@ fn a_long_adaptive_plan_reads_its_sweep() {
     }
     run(&world, &mut history, "Disc", SrcRef::Entity("part".into()), disc);
     let mut params = adaptive(AdaptiveMethod::Spiral);
-    if let OpParams::Adaptive2D { top_z, bottom_z, stepdown, optimal_load, .. } = &mut params {
+    if let OpParams::Adaptive2D { top_z, bottom_z, stepdown, optimal_load, entry, .. } = &mut params {
+        *entry = Entry3D::Helix;
         (*top_z, *bottom_z, *stepdown, *optimal_load) = (Height::fixed(44.0), Height::fixed(36.0), 4.0, camcraft_app::load::DEFAULT_OPTIMAL_LOAD);
     }
     let path = run(&world, &mut history, "Adaptive", source, params);

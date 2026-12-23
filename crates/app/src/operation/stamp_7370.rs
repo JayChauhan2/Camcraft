@@ -1,6 +1,6 @@
-//! The scoped salt of #7370: the level read of the 2D Contour (on picked
-//! geometry, a sketch or an open boundary), 2D Offset, 2D Adaptive and
-//! Circular arms looks over the sweep of the plan, not over its box. Where
+//! The scoped salt of #7370: with a Ramp or a Helix entry, the level read of
+//! the 2D Contour, 2D Offset, 2D Adaptive and Circular arms can look over the
+//! sweep of the plan, not over its box (`top_stock::reads_along`). Where
 //! stock stood only at a corner of the box, the level at Top goes. The read
 //! runs only when an operation that cuts (or a carry) is ahead, so only
 //! those caches read Stale once. Every other op keeps its stamp.
@@ -12,10 +12,13 @@ use std::hash::Hasher;
 use flecs_ecs::prelude::World;
 
 use super::OpParams;
+use crate::machining3d::Entry3D;
 
-/// Whether this op is of a kind whose arm reads its levels over the plan.
+/// Whether this op can read its levels along the plan: a Ramp or a Helix
+/// entry of such a kind. It holds each setting of `top_stock::reads_along`.
 pub(super) fn applies(params: &OpParams) -> bool {
-    matches!(params, OpParams::Contour { .. } | OpParams::Offset2D { .. } | OpParams::Adaptive2D { .. } | OpParams::Circular { .. })
+    matches!(params, OpParams::Contour { entry, .. } | OpParams::Offset2D { entry, .. } | OpParams::Adaptive2D { entry, .. } | OpParams::Circular { entry, .. }
+        if matches!(entry, Entry3D::Ramp | Entry3D::Helix))
 }
 
 /// Write the #7370 salt into `h` where [`applies`] holds and an operation
@@ -34,11 +37,21 @@ mod tests {
     #[test]
     fn the_salt_moves_the_digest_of_the_arms_that_read_over_the_plan_only() {
         for kind in [OpType::Contour, OpType::Offset2D, OpType::Adaptive2D, OpType::Circular] {
-            assert!(applies(&seed_params(kind.ordinal())), "{kind:?} reads stale once");
+            for (chosen, stale) in [(Entry3D::Ramp, true), (Entry3D::Helix, true), (Entry3D::Plunge, false), (Entry3D::Arc, false)] {
+                assert_eq!(applies(&with_entry(kind, chosen)), stale, "{kind:?} {chosen:?}");
+            }
         }
         for kind in [OpType::Pocket, OpType::Face] {
             assert!(!applies(&seed_params(kind.ordinal())), "{kind:?} keeps its stamp");
         }
+    }
+
+    fn with_entry(kind: OpType, chosen: Entry3D) -> OpParams {
+        let mut p = seed_params(kind.ordinal());
+        if let OpParams::Contour { entry, .. } | OpParams::Offset2D { entry, .. } | OpParams::Adaptive2D { entry, .. } | OpParams::Circular { entry, .. } = &mut p {
+            *entry = chosen;
+        }
+        p
     }
 
     /// The salt is written only for a Contour with a cut ahead of it.
@@ -59,7 +72,7 @@ mod tests {
             stepover: 4.0, clearance_z: Height::fixed(60.0), cut_z: Height::fixed(36.5), top_z: None, stepdown: None,
             feed: 1200.0, plunge_feed: 300.0, climb: true, picks: Default::default(),
         };
-        let contour = seed_params(OpType::Contour.ordinal());
+        let contour = with_entry(OpType::Contour, Entry3D::Ramp);
         for (name, params) in [("F", face), ("C", contour.clone())] {
             history.execute(&world, CreateOperation::new(&world, name, "T", SrcRef::Entity("part".into()), params).expect("create"));
         }
