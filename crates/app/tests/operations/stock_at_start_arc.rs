@@ -68,7 +68,7 @@ fn an_arc_transition_that_lifts_cuts_no_deeper_than_the_stepdown() {
         let path = run(&world, &mut history, "X", source, p);
         let depths = stock.cut(&path);
         for (k, (m, depth)) in path.moves.iter().zip(&depths).enumerate() {
-            let allowed = if m.kind == MoveKind::Feed { 4.0 + 1e-6 } else { 0.0 };
+            let allowed = if m.kind == MoveKind::Rapid { 0.0 } else { 4.0 + 1e-6 };
             assert!(*depth <= allowed, "{level:?}: move {k} of {} cuts {depth:.3} mm deep: {m:?}", path.moves.len());
         }
         assert_eq!(levels(&path), vec![36.5, 32.5, 28.5, 26.0], "{level:?}: {:?}", path.notes);
