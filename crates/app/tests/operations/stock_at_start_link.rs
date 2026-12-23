@@ -31,8 +31,9 @@ impl Heights {
         }).collect()
     }
 
+    /// The steps follow XY only: an axial move is one bite, its whole depth.
     fn chord(&mut self, a: Point3, b: Point3) -> f64 {
-        let steps = ((b.x - a.x).hypot(b.y - a.y).max((b.z - a.z).abs()) / 0.25).ceil().max(1.0) as usize;
+        let steps = ((b.x - a.x).hypot(b.y - a.y) / 0.25).ceil().max(1.0) as usize;
         let (n, half) = (self.n, self.n as f64 * 0.25);
         let cell = |v: f64| (((v + half) / 0.5).floor().max(0.0) as usize).min(n);
         let mut deepest = 0.0_f64;
