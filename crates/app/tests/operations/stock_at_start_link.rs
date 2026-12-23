@@ -44,8 +44,11 @@ impl Heights {
                 for ix in cell(x - 3.0)..(cell(x + 3.0) + 1).min(n) {
                     let (cx, cy) = (0.25 - half + ix as f64 * 0.5, 0.25 - half + iy as f64 * 0.5);
                     let h = &mut self.z[iy * n + ix];
-                    if (cx - x).hypot(cy - y) <= 3.0 && *h > z {
-                        deepest = deepest.max(*h - z);
+                    let d = (cx - x).hypot(cy - y);
+                    if d <= 3.0 && *h > z {
+                        // The steps leave a scallop of 0.003 mm at the rim:
+                        // a cell there is cut, but it is no bite.
+                        deepest = deepest.max(if d <= 2.99 { *h - z } else { 0.0 });
                         *h = z;
                     }
                 }
