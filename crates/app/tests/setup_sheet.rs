@@ -12,6 +12,9 @@
 // #1449: the pre-drilled entry lines under an operation row.
 #[path = "setup_sheet/predrilled.rs"]
 mod predrilled;
+// #7077: a stated tool-change call is one line; unstated sheets stay quiet.
+#[path = "setup_sheet/tool_change_call.rs"]
+mod tool_change_call;
 // #5911: the setup sheet as a PDF, with the steps for a new operator.
 #[path = "setup_sheet/pdf.rs"]
 mod pdf;
@@ -405,11 +408,8 @@ fn tool_list_prints_stated_catalog_facts_and_omits_unstated() {
     use camcraft_app::catalog_fields::ToolCatalog;
     use camcraft_app::commands::ChangeTool;
     let (world, mut history) = two_setup_world();
-    let other = catalog()
-        .into_iter()
-        .map(|(n, _)| n)
-        .find(|n| *n != "EM-0400-2FL")
-        .expect("a second catalog tool");
+    // As wide as the Face's 3 mm stepover at least (#8127).
+    let other = "EM-0600-4FL";
     add_tool(&world, &mut history, other);
     let mut t = catalog_tool("EM-0400-2FL");
     t.catalog = ToolCatalog {

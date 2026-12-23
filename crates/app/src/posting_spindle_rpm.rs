@@ -46,6 +46,27 @@ pub fn posted_rpm_for(op: &crate::schema::Operation, tool: &crate::tools::Tool) 
     }
 }
 
+/// #8143: the spindle speed a program commands for `op` with `tool` in
+/// `world`: a Transfer answers its sync speed (#4599 - one speed for both
+/// chucks), a cutting operation takes `op.spindle_rpm` when set, else the
+/// speed of the tool's row for the material in force on the operation's
+/// setup (`cutting_rows::rpm_in`). Every consumer of the S word reads this
+/// one answer.
+#[must_use]
+pub fn posted_rpm_in(world: &flecs_ecs::prelude::World, op: &crate::schema::Operation, tool: &crate::tools::Tool) -> f64 {
+    // One rule for every reader of the speed: the post, the workholding
+    // limit and the tool's turning max all judge the sync speed of a
+    // transfer, never the blade's catalog rpm (#4599).
+    if let crate::operation::OpParams::Transfer(t) = &op.params {
+        return t.sync_rpm;
+    }
+    if !spins_spindle(tool.kind) {
+        0.0
+    } else {
+        op.spindle_rpm.unwrap_or_else(|| crate::cutting_rows::rpm_in(world, op.setup.as_deref(), tool))
+    }
+}
+
 /// True when `op` with `tool` posts constant RPM (`G97`) rather than
 /// constant surface speed (`G96`): an explicit `op.spindle_rpm` override
 /// always runs constant RPM (#5172).
@@ -72,7 +93,7 @@ pub fn feed_depends_on_spindle(params: &crate::operation::OpParams, tool_kind: O
     use crate::drilling::CycleChoice;
     match params {
         crate::operation::OpParams::Drill { cycle, .. } => match cycle {
-            CycleChoice::Tap | CycleChoice::FloatingTap => true,
+            CycleChoice::Tap | CycleChoice::FloatingTap | CycleChoice::ChipBreakTap => true,
             CycleChoice::Auto => tool_kind == Some(crate::tools::ToolKind::Tap),
             _ => false,
         },

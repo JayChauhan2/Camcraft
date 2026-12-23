@@ -26,6 +26,12 @@ use super::fillet::Legal;
 use super::lead_fit::{segs_hold, slack};
 use super::ring::dist;
 
+/// True when the tool stands on `seam` at height `zp` (ready to stay down).
+pub(super) fn at_level_seam(b: &PathBuilder, zp: f64, seam: Point2) -> bool {
+    let at = b.at();
+    (at.z - zp).abs() <= 1e-6 && dist(Point2::new(at.x, at.y), seam) <= 1e-6
+}
+
 /// Default maximum ramp angle (degrees) of the stay-down ramp - the
 /// links' own default, re-exported under its pre-M11.2 name.
 pub const DEFAULT_LEVEL_RAMP_ANGLE: f64 = crate::links::DEFAULT_RAMP_ANGLE;
@@ -320,6 +326,9 @@ pub(super) fn ring_link(
     lifted: &mut crate::links::LinkTally,
     enter: bool,
     asked: Option<Entry3D>,
+    // #4131: stock cap for a clipped wall dive's rapid stop. `None` stops
+    // at the scalar entry top.
+    mat_top: Option<f64>,
 ) -> bool {
     let cur = b.at();
     let at = Point2::new(cur.x, cur.y);
@@ -339,7 +348,7 @@ pub(super) fn ring_link(
     if enter {
         return false;
     }
-    super::contour_ring_link::ring_dive(b, p, e2, z, hop_z, asked);
+    super::contour_ring_link::ring_dive(b, p, e2, z, hop_z, asked, mat_top);
     true
 }
 

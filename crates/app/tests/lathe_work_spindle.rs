@@ -127,7 +127,7 @@ fn drill(x: f64, y: f64) -> OpParams {
         plunge_feed: 80.0,
         holes: vec![Hole { xy: Point2::new(x, y), radius: 2.05, entry_z: 20.0, floor_z: 10.0, through: false, stepped: false }],
         cross: vec![],
-        picks: Default::default(),
+        picks: Default::default(), deep_peck: None,
     }
 }
 
@@ -169,7 +169,7 @@ fn gate_free(cps: &str, world: &World) -> engine::PostOutput {
     let warns: Vec<String> = records
         .iter()
         .filter_map(|r| match r {
-            cnc::Record::Warn { text } => Some(text.clone()),
+            cnc::Record::Warn { text, .. } => Some(text.clone()),
             _ => None,
         })
         .collect();

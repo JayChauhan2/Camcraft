@@ -16,9 +16,10 @@ use super::contour_avoid_piece::{check_pick_clear, plan_window_avoid, push_open_
 use super::contour_comp::{self, SpanCtx};
 use super::contour_depth::Ladder;
 use super::contour_entry::{Engage, crosses, flatten, say, seam_leads, wall_arc, wall_arc_top};
-use super::contour_link::{Stay, plan_links, push_stay, ring_entry, ring_link, tab_window_dive, wall_arc_hop};
+use super::contour_link::{Stay, at_level_seam, plan_links, push_stay, ring_entry, ring_link, tab_window_dive, wall_arc_hop};
 use super::contour_peck::uncut_floor;
 use super::contour_start;
+use super::contour_stay_default::push_lead_out;
 use super::contour_step::{Step, engage_level};
 use super::face::GenError;
 use super::fillet::Legal;
@@ -174,6 +175,7 @@ pub(super) fn emit_band_avoid(
 
         for (k, &ke) in keeps.iter().enumerate() {
             let Some(mut window) = plan_window_avoid(&ring, ke, p, &legal_cut, &legal_entry, &ko_cut, &ko_entry, &prior_at_z.1, sink) else {
+                unclipped_last[li] = false;
                 continue;
             };
             if picked.is_some() && k == 0 && at_seat(&ring, ke) {
@@ -232,21 +234,39 @@ pub(super) fn emit_band_avoid(
 
             if let (Some(s), Some(&zp)) = (stay_in, rzi.checked_sub(1).and_then(|i| rz.get(i))) {
                 let ko_stay = avoid.keepout_region(z, zp, pad).map_err(GenError::Invalid)?;
-                let stay_ok = match s {
+                let at = b.at();
+                let at_seam = !sink.first_entry && at_level_seam(b, zp, poly[0]);
+                let clear = match s {
                     Stay::Laps(_) => segs_clear_of(poly[0], &walk, &ko_stay),
                     Stay::Plunge | Stay::Arc => !ko_stay.contains(poly[0]),
                 };
-                if stay_ok {
+                if at_seam && clear {
                     let (_, stay_reg) = legal_regions(base_legal, inside, &ko_stay, &ko_stay)?;
                     let legal_stay = Legal { region: &stay_reg, inside, air_left: Some(p.climb) };
                     push_stay(b, s, &poly, &walk, zp, z, p, &legal_stay, &mut sink.lead_notes);
                     sink.first_entry = false;
                     push_segs(b, &walk, z, p.feed);
-                    if !stay_out {
-                        push_segs(b, &lead_off, z, p.feed);
+                    // #8250: a way out that the keep-out blocks here is blocked below too.
+                    if !stay_out || segs_clear_of(poly[poly.len() - 1], &lead_off, &ko_cut) {
+                        push_lead_out(b, poly.last().copied(), &lead_off, z, p.feed, stay_out);
                     }
                     continue;
                 }
+                let why = if !at_seam {
+                    format!(
+                        "the tool stands at ({:.3}, {:.3}), not at the level start ({:.3}, {:.3})",
+                        at.x, at.y, poly[0].x, poly[0].y
+                    )
+                } else {
+                    format!("protected 'Do not touch' {} blocks the descent", avoid.names_list())
+                };
+                say(
+                    &mut sink.lead_notes,
+                    format!(
+                        "level link: no stay-down onto Z {z:.3} at ({:.3}, {:.3}) - {why}; retract and re-enter there",
+                        poly[0].x, poly[0].y
+                    ),
+                );
             }
 
             let arm = if sink.first_entry { p.entry } else { p.links.arm(p.entry) };
@@ -256,7 +276,7 @@ pub(super) fn emit_band_avoid(
             let enter_ring = ring_in.is_some();
             let keep = ring_to_ring && p.links.pass == Link::KeepDown;
             let wall_arc_on = !inside && arm == Entry3D::Arc && k == 0 && !keep;
-            let eng = Engage { p, center: &center_avoid, cert: &cert_avoid, plan: &band.plan, m: &m, legal: &legal_entry };
+            let eng = Engage { p, center: &center_avoid, cert: &cert_avoid, plan: &band.plan, m: &m, legal: &legal_entry, prior: &band.prior };
 
             if wall_arc_on && ring_to_ring && p.links.pass == Link::Clearance {
                 wall_arc_hop(b, p, hop_z);
@@ -267,7 +287,7 @@ pub(super) fn emit_band_avoid(
             // #6254: a keep-down link that fails its proof enters the wall side by the asked arc, as `contour::emit_band`.
             let keep_arc = keep && !inside && arm == Entry3D::Arc && !tabbed && p.lead != Lead::None;
             let kept = keep_arc
-                && ring_link(b, p, &legal_cut, &[&band.plan, cut, &link_leads, &prior_at_z.1], e2, z, hop_z, tabbed, &mut sink.lifted, true, Some(asked));
+                && ring_link(b, p, &legal_cut, &[&band.plan, cut, &link_leads, &prior_at_z.1], e2, z, hop_z, tabbed, &mut sink.lifted, true, Some(asked), None);
             let try_arc = (wall_arc_on || keep_arc && !kept) && !tabbed && p.lead != Lead::None;
             if try_arc {
                 let first = lead.first().or(walk.first());
@@ -283,8 +303,8 @@ pub(super) fn emit_band_avoid(
             // A dive that the refused arc's note names stands in once (`try_arc`).
             let asked = (!try_arc).then_some(asked);
             let linked = kept
-                || !arced && ring_to_ring && if keep_arc { super::contour_ring_link::ring_dive(b, p, e2, z, hop_z, asked); true } else {
-                    ring_link(b, p, &legal_cut, &[&band.plan, cut, &link_leads, &prior_at_z.1], e2, z, hop_z, tabbed, &mut sink.lifted, enter_ring, asked)
+                || !arced && ring_to_ring && if keep_arc { super::contour_ring_link::ring_dive(b, p, e2, z, hop_z, asked, None); true } else {
+                    ring_link(b, p, &legal_cut, &[&band.plan, cut, &link_leads, &prior_at_z.1], e2, z, hop_z, tabbed, &mut sink.lifted, enter_ring, asked, None)
                 };
             if !arced && !linked {
                 if k == 0 {
@@ -333,6 +353,8 @@ pub(super) fn emit_band_avoid(
                     lead_off.clear();
                 }
                 push_segs(b, &lead_off, z, p.feed);
+            } else if prog.is_none() && segs_clear_of(poly[poly.len() - 1], &lead_off, &ko_cut) {
+                push_lead_out(b, poly.last().copied(), &lead_off, z, p.feed, true);
             }
             if let Some(prog) = prog {
                 if walk_at == lead_at || b.moves_len() == out_at {

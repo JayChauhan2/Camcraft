@@ -6,7 +6,7 @@
 // helpers below are local - the script needs only writeln/write and
 // the properties object from any host (our engine publishes more,
 // the reference base less; this text runs on either unchanged).
-description = "Fanuc (3-axis mill, G73/G81/G82/G83/G84/G86/G89, G2/G3, G99)";
+description = "Fanuc (3-axis mill, G73/G76/G81/G82/G83/G84/G86/G89, G2/G3, G99)";
 vendor = "CamCraft (independent, unaffiliated)";
 legal = "Original clean-room work; public documentation only";
 certificationLevel = 1;
@@ -20,7 +20,9 @@ axisInversion = true; // verified on the engine's mirrored stream for an inverte
 probeAxisInversion = true; // probing blocks verified on the mirrored stream (#392): macro interpreter on a simulated inverted machine
 workOffsetIndex = true; // reads PARAM WorkOffset as the 1-based offset number (#931)
 workOffsetMax = 6;      // G54..G59; G54.1 P extended offsets are an option not verified here (#931)
+tapChipBreak = true; // #3482: writes a tap's peck as Q on G84 after M29 S (peck rigid tapping, B-64604EN-2); without the rigidTapM29 option the peck is refused by name
 millSpindleReverse = true; // reads PARAM MillSpindle (#988): M4 for a left-hand-cut mill; the engine refuses a reverse mill spindle for a post without it
+fineBoring = true;         // #2886: writes G76 with Q only along the machine's stated spindle.fine_bore_shift (the direction parameter No. 5101 sets); any other shift is refused
 wcsRotation = true;        // #760: writes G68 X0. Y0. R / G69 in Control mode from PARAM WcsYaw & WcsRotationMode
 uprightReturn = true;      // #3477: uprightAfterTilt() retracts (G28 Z or G53 Z) and writes the rotaries to zero at each section after a tilted section (#3466); pinned by upright_after_tilt.rs
 programUnits = "mm inch"; // #902: writes the document's unit (postOptions.Units), G21 / G20
@@ -66,6 +68,22 @@ declaredOptions = {
   // #2603: per-operation AI contour control, as a 31i-A5 owner writes it.
   aiContourControl: { type: "boolean", title: "AI contour control (G05.1)", group: "Smoothing", description: "Write G05.1 Q1 R<level> at each operation start and G05.1 Q0 at its end - needs the control's AI contour control option", default: false },
   aiContourLevel: { type: "integer", title: "AI contour control level", group: "Smoothing", description: "The R word of G05.1 Q1 (machining condition level 1-10)", min: 1, max: 10, default: 5 },
+  // #7522: a control that takes the length and radius of the mounted tool
+  // (the examples of the Milling Machine Simulator 2 five-axis mill show
+  // G43, G43.4 and G41/G42 with no H or D word).
+  toolOffsetWords: {
+    type: "enum",
+    title: "Tool offset words",
+    group: "Behavior",
+    description: "Register: G43/G43.4 H and G41/G42 D name the tool's offset register. Mounted tool: no H or D word - the control uses the length and radius of the mounted tool, and wear compensation is refused",
+    choices: [
+      { id: "register", title: "H and D registers (tool number)" },
+      { id: "mounted", title: "Mounted tool (no H or D word)" },
+    ],
+    default: "register",
+  },
+  programStartLines: { type: "string", title: "Program start lines", group: "Header & comments", description: "Custom G/M lines written verbatim after the program header (only M codes, G4 dwell, N, P/Q/L arguments and comments pass; each other word is refused)", default: "" },
+  programEndLines: { type: "string", title: "Program end lines", group: "Header & comments", description: "Custom G/M lines written verbatim before program end (only M codes, G4 dwell, N, P/Q/L arguments and comments pass; each other word is refused)", default: "" },
 };
 
 // #1388: optional explanations; conservative house budgets, not control maxima.
@@ -375,6 +393,11 @@ function reversedLoneXRotary() {  // the rotary's name, else ""
   if (!(n2 > 0) || d[0] * d[0] < 0.998 * n2 || d[0] > 0) return "";
   return String(rs[0].name || "A").toUpperCase();
 }
+// #7522: toolOffsetWords "mounted" - the control takes the length and the
+// radius of the tool in the spindle, so G43 / G43.4 carry no H and G41 /
+// G42 no D. "register" (the default) keeps H and D = the tool number.
+function mountedOffsets() { return optStr("toolOffsetWords", "register") === "mounted"; }
+function hWord() { return mountedOffsets() ? "" : "H" + pad2(tNo); }
 function tilt(p, cutting) {  // words to append, [] if none, null if refused
   if (!has(p.A)) return [];
   if (typeof machine === "undefined" || machine.rtcp !== true) {
@@ -415,7 +438,7 @@ function tilt(p, cutting) {  // words to append, [] if none, null if refused
     // G05.1 Q0 first, then Q1 again so the leaned cut keeps AICC.
     var aicc = smoothActive;   // only aiccOn() sets it
     if (aicc) aiccOff();
-    block(["G43.4", "H" + pad2(tNo)]);
+    block(["G43.4", hWord()]);
     if (aicc) aiccOn();
     tcpmOn = true;
     g43Z = null;               // #6320: a new frame - the traverse states its height in it
@@ -451,8 +474,14 @@ function onRadiusCompensation(side) {
     return;
   }
   if (inCycle) { msg("cutter compensation inside a canned-cycle group"); return; }
+  // #7522: the mounted tool's radius is the whole radius, so a register
+  // that must hold only the wear delta has no place to go.
+  if (mountedOffsets() && properties.CompensationType === "wear") {
+    msg("wear compensation with toolOffsetWords 'mounted' - the control applies the mounted tool's full radius to the cutter-centre path; use control compensation or none");
+    return;
+  }
   compG = (s === "left") ? "G41" : "G42";
-  compD = "D" + pad2(tNo);
+  compD = mountedOffsets() ? "" : "D" + pad2(tNo);
   compOn = true;
   if (properties.CompensationType === "wear" && !wearNoted) {
     block(["(WEAR COMP - " + compD + " HOLDS THE WEAR DELTA ONLY, NOT THE TOOL RADIUS)"]);
@@ -713,6 +742,7 @@ function onOpen() {
   writeHeaderExtras();
   invertedNotes();
   unitBlock();
+  writeStartProgramLines();
 }
 
 // #931: PARAM WorkOffset arrives as the 1-based offset number (the engine
@@ -1064,8 +1094,16 @@ function onSectionEnd() { endPreamble(); hopZ = null; clearZ = null; }  // #1028
 // the program moves between holes at the hop the path was verified at,
 // never at R. A cut leaving the hole is no chain a cycle replaces:
 // refused by name.
+// #2886: a fine bore (G76) shifts off the wall at the bottom, rapids out
+// at the shifted XY and shifts back at R. The control makes those three
+// rapids itself, so the chain's copies are the cycle's own: at the hole's
+// XY or at the shifted XY, at or below R.
+var fineOpen = false, fineX = 0, fineY = 0;  // the open G76 group's shifted XY (world)
+var fineQLeft = false;  // a G76 Q is the modal Q (no G73/G83 Q written since)
 function onHole(p) {
-  return Math.abs(p.X - cycX) < 1e-6 && Math.abs(p.Y - cycY) < 1e-6 && p.Z <= cycR + 1e-6;
+  if (!(p.Z <= cycR + 1e-6)) return false;
+  if (Math.abs(p.X - cycX) < 1e-6 && Math.abs(p.Y - cycY) < 1e-6) return true;
+  return fineOpen && Math.abs(p.X - fineX) < 1e-6 && Math.abs(p.Y - fineY) < 1e-6;
 }
 function chainRapid() {  // true: the open group's own retract, swallowed
   seatKnown = true;
@@ -1133,7 +1171,7 @@ function lengthOffsetOn() {
     msg(coolantWho() + "tool change with no clearance height stated (no ClearancePlane or RetractPlane) - the post will not turn the length offset on (G43 H" + pad2(tNo) + ") without a Z word");
     return;
   }
-  block(["G00", "G43", "H" + pad2(tNo), wo("Z", c, orgZ)]);
+  block(["G00", "G43", hWord(), wo("Z", c, orgZ)]);
   g43Z = c;                  // after the block: spendG43 must not see its own Z
 }
 // Any later block that moves (a motion code, an incremental or machine
@@ -1386,6 +1424,53 @@ function cycleSeat(p) {
   }
   if (lo || hi) block(["G00", wo("Z", p.R, orgZ)]);
 }
+// #2886: the Q of a Fanuc G76 fine bore, or null after a refusal by
+// name. At the bottom the control stops the spindle at its orientation
+// position and moves the tip by Q in the direction its parameter No. 5101
+// (#4 RD1, #5 RD2; FANUC B-64604EN-2/01 5.1 and parameter manual B-64610EN)
+// sets; the bar must be clamped with its tip pointing away from that
+// direction at the orientation position. A program cannot state that
+// direction, so the machine file states it (spindle.fine_bore_shift, as
+// machine.fineBoreShift: "+X", "-X", "+Y" or "-Y") and the operation's
+// shift must lie along it: any other shift would move the tip toward
+// the wall, or into it. Under G68 the post has no verified reading of the
+// direction, so a rotated fine bore is refused too.
+function fineBoreQ(p) {
+  if (!(has(p.ShiftX) && has(p.ShiftY) && (Math.abs(p.ShiftX) > 1e-9 || Math.abs(p.ShiftY) > 1e-9))) {
+    msg("canned cycle G76 (fine bore) has no shift - refused: the stopped tip would drag up the finished wall; state the shift X and Y");
+    return null;
+  }
+  if (wcsRotControl()) {
+    msg("canned cycle G76 (fine bore) under G68 control rotation - refused: the direction of the control's shift under G68 is not verified for this post; choose Bake into XY");
+    return null;
+  }
+  // G76 stops the spindle at its orientation position (B-64604EN-2/01,
+  // 5.1, fine boring cycle G76): only a machine file that states the
+  // oriented stop is believed, as on Centroid.
+  if (!(typeof machine !== "undefined" && machine && machine.spindleOrientation === true)) {
+    msg("canned cycle G76 (fine bore): the machine file does not state spindle.orientation: true - refused: G76 stops the spindle at its orientation position before the shift");
+    return null;
+  }
+  var dir = (typeof machine !== "undefined" && machine) ? machine.fineBoreShift : null;
+  if (dir !== "+X" && dir !== "-X" && dir !== "+Y" && dir !== "-Y") {
+    msg("canned cycle G76 (fine bore): the machine file does not state spindle.fine_bore_shift (+X, -X, +Y or -Y, the direction the control's parameter No. 5101 shifts G76) - refused: a program cannot state the direction of Q");
+    return null;
+  }
+  var sign = dir.charAt(0) === "-" ? -1 : 1;
+  var along = dir.charAt(1) === "X" ? p.ShiftX : p.ShiftY;
+  var across = dir.charAt(1) === "X" ? p.ShiftY : p.ShiftX;
+  if (Math.abs(across) > 1e-6 || !(sign * along > 1e-6)) {
+    msg("canned cycle G76 (fine bore) shifts X" + fn(p.ShiftX) + " Y" + fn(p.ShiftY) + " but this control shifts G76 along " + dir +
+      " (spindle.fine_bore_shift) - refused: a Q in another direction moves the tip toward the wall; set the operation's shift along " + dir);
+    return null;
+  }
+  var q = Math.abs(along);
+  if (Number(fn(q)) === 0) {
+    msg("canned cycle G76 (fine bore) shift rounds to zero in the output unit - refused: the stopped tip would drag up the finished wall");
+    return null;
+  }
+  return q;
+}
 function onCycle() {
   startPreamble();
   restorePlane();            // M11.2 A: a cycle drills along G17's Z
@@ -1401,12 +1486,16 @@ function onCycle() {
   // with no P word would leave the dwell to the control's modal P.
   else if (p.CycleType === "BACKBORE") g = ms > 0 ? "G89" : "G85";
   else if (p.CycleType === "REAM") g = "G85";   // #1445: feed in, feed out at F, no dwell
+  else if (p.CycleType === "FINEBORE") g = "G76"; // #2886: feed in, dwell, oriented stop, shift Q, rapid out
   else {
     // #1445: a cycle kind this post does not know is refused by name,
     // never posted as the G81 default (a rapid out it never asked for).
     msg("canned cycle " + p.CycleType + " is not known to this post - refused, not posted as another cycle");
     return;
   }
+  var fine = g === "G76";
+  var fineQ = fine ? fineBoreQ(p) : null;
+  if (fine && fineQ === null) return;
   // #1357: a canned cycle feeds at its own F word. Without one the
   // control drills at whatever feed was last modal (or alarms on a zero
   // feed), so a cycle the stream gives no positive feed is refused by name.
@@ -1435,19 +1524,46 @@ function onCycle() {
     msg("canned cycle " + g + " dwell is not supported by this post - a " + p.P + " s dwell is refused, not dropped; set the dwell to 0");
     return;
   }
+  // #2886: Q is one modal word for G73, G76 and G83 (B-64604EN-2/01, 5.1:
+  // Q is retained as modal data of the canned cycles). After a
+  // G76 the shift length stays in force, so a peck with no Q of its own
+  // would peck at it: refused by name, never posted.
+  if ((g === "G73" || g === "G83") && fineQLeft && !(has(p.Q) && p.Q > 0)) {
+    msg("canned cycle " + g + " has no peck depth Q after a G76 fine bore - refused: the control would peck at the fine bore's shift Q");
+    return;
+  }
   if (spindleStopped("canned cycle " + g)) return;
   if (g === "G84" && optBool("rigidTapM29", false) && !(sRpm > 0)) {
     msg("rigid tap M29 needs the section's spindle speed - G84 is refused, not posted without M29 S");
     return;
   }
   if (g === "G84" && !tapPitchHolds(Number(p.FeedRate))) return;
+  // #3482: Q on G84 is a peck only in rigid mode (B-64604EN-2, rigid
+  // tapping, peck rigid tapping cycle: the tap backs out between cuts in
+  // step with the spindle). This post states rigid mode only with M29 S,
+  // so without that option the peck is refused by name, never dropped
+  // and never written for a control mode that the program does not state.
+  var tapPeck = g === "G84" && has(p.Q) && p.Q > 0;
+  if (tapPeck && !optBool("rigidTapM29", false)) {
+    msg("canned cycle G84 (tap) with a chip-break peck" + (coolantOp ? " in operation " + coolantOp : "") +
+      " - refused: Q on G84 is a peck only in rigid mode, and this post states rigid mode only with its option rigidTapM29 (M29 S before G84); turn the option on, or choose the plain tap cycle");
+    return;
+  }
+  // Q0 means "no peck" to the control: a peck that rounds to zero at the
+  // output step would tap plain, so it is refused by name.
+  if (tapPeck && !(Number(fn(p.Q)) > 0)) {
+    msg("canned cycle G84 (tap) chip-break peck " + p.Q + " mm" + (coolantOp ? " in operation " + coolantOp : "") +
+      " posts as Q0. - refused: the control reads Q0 as no peck and would tap the hole in one cut");
+    return;
+  }
   if (!xyFirst(p.X, p.Y, p.R, false)) return;  // #1633: refused - the move is not written
   cycleSeat(p);
   aiccOff();                 // #2603: no canned cycle under AI contour control
   var sig = g + "|" + p.Z + "|" + p.R + "|" + p.Q;
   // #2360 (as #2350 for Haas): P is modal in the dwell cycles, so a
   // changed dwell reopens the cycle and each hole posts its own P.
-  if (g === "G82" || g === "G89") sig += "|" + ms;
+  if (g === "G82" || g === "G89" || fine) sig += "|" + ms;
+  if (fine) sig += "|" + fineQ;  // #2886: a changed shift reopens the group
   if (inCycle && sig === cycleSig) {
     block([wo("X", p.X, orgX), wo("Y", p.Y, orgY)]);
   } else {
@@ -1458,15 +1574,25 @@ function onCycle() {
     if (g === "G84" && optBool("rigidTapM29", false)) block(["M29", "S" + ni(sRpm)]);
     // Q is an increment (peck depth), not a position: no origin shift.
     var words = [g, wo("X", p.X, orgX), wo("Y", p.Y, orgY), wo("Z", p.Z, orgZ), wo("R", p.R, orgZ)];
-    if ((p.CycleType === "PECK" || p.CycleType === "DEEP") && has(p.Q) && p.Q > 0) {
+    if ((p.CycleType === "PECK" || p.CycleType === "DEEP" || tapPeck) && has(p.Q) && p.Q > 0) {
       words.push(w("Q", p.Q));
     }
-    if (ms > 0 && g !== "G73" && g !== "G84") words.push("P" + ms);
+    // #2886: Q is the length of the shift (an increment, positive); the
+    // control takes its direction from its parameter, never from here.
+    if (fine) words.push(w("Q", fineQ));
+    if (fine) fineQLeft = true;
+    else if (g === "G73" || g === "G83") fineQLeft = false;
+    // #2886: P is modal in the canned cycles, so G76 always states its
+    // dwell; P0 clears one an earlier G82 or G89 left.
+    if (fine) words.push("P" + ms);
+    else if (ms > 0 && g !== "G73" && g !== "G84") words.push("P" + ms);
     words.push(g === "G84" ? "F" + tapFeed(p.FeedRate) : fw(p.FeedRate));
     block(words);
     cycleSig = sig;
   }
   cycX = p.X; cycY = p.Y; cycR = p.R;
+  fineOpen = fine;
+  if (fine) { fineX = p.X + p.ShiftX; fineY = p.Y + p.ShiftY; }
   seatKnown = true;
   inCycle = true;
 }
@@ -1565,6 +1691,19 @@ function onProbeResult() {
     block(["#" + (dev + i) + "=" + minusU(mean, a.Expected - org[ai])]);
     block(["IF[ABS[#" + (dev + i) + "]GT" + fn(p.Tolerance) + "]THEN#3000=1(PROBE " + a.Axis + " OUT OF TOLERANCE)"]);
   }
+  // #6669 (as #6143 in tormach.cps): a bore or a boss also keeps its
+  // diameter error on each axis that two opposite touches measure, in the
+  // next #19n after the deviations: the trip span (High - Low) minus the
+  // nominal span, in the program's unit. Kept only: no tolerance test, no
+  // offset write, and no report (#575 above).
+  var sizes = p.Sizes || [];
+  var sizeVar = [];
+  for (var s = 0; s < sizes.length; s++) {
+    var z = sizes[s];
+    var zi = z.Axis === "X" ? 0 : (z.Axis === "Y" ? 1 : 2);
+    sizeVar.push("#" + (dev + axes.length + s));
+    block([sizeVar[s] + "=" + minusU("[#" + (probeBase + 3 * z.High + zi) + "-#" + (probeBase + 3 * z.Low + zi) + "]", z.Span)]);
+  }
   if (has(p.SetWorkOffset) && p.SetWorkOffset >= 0) {
     var act = 5221 + 20 * (wcsIndex - 1);
     var words = ["G10", "L2", "P" + (Number(p.SetWorkOffset) + 1)];
@@ -1573,6 +1712,10 @@ function onProbeResult() {
       words.push(axes[j].Axis + "[#" + (act + aj) + "+#" + (dev + j) + "]");
     }
     block(words);
+  } else if (sizes.length > 0) {
+    // #6669: the stop names the diameter errors too, within the 26
+    // characters a #3006 message holds.
+    block(["#3006=1(CHECK #" + dev + ".. DIA " + sizeVar.join(" ") + ")"]);
   } else {
     block(["#3006=1(CHECK PROBE RESULT #" + dev + "..)"]);
   }
@@ -1599,6 +1742,7 @@ function onClose() {
   }
   var u = endUnitsWord();
   if (u) block([u]);
+  writeEndProgramLines();
   block(["M30"]);
   writeln("%");
 }

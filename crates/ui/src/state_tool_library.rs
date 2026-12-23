@@ -22,9 +22,8 @@ impl State {
     pub(crate) fn export_tool_library_dialog(&mut self) {
         if self.browser_build {
             let name = format!("tools.{EXTENSION}");
-            let offered = self
-                .tool_library_text(ToolTableFormat::CamTools)
-                .and_then(|text| crate::browser_files::offer(&name, text.as_bytes(), "application/json"));
+            let offered = tool_table::export_for_path(&self.world, Path::new(&name), Some(ToolTableFormat::CamTools), None)
+                .and_then(|out| crate::browser_files::offer(&name, out.text.as_bytes(), "application/json"));
             match offered {
                 Ok(()) => *self.status = format!("tool library saved as {name} (downloaded)"),
                 Err(err) => self.refuse(ErrorScope::Tool, format!("tool library not exported: {err}")),
@@ -68,35 +67,32 @@ impl State {
         }
     }
 
-    /// The library text of `format`: millimetres for CamCraft's own
-    /// format, the document's units for the machine tables.
-    fn tool_library_text(&self, format: ToolTableFormat) -> Result<String, String> {
-        let unit = match format {
-            ToolTableFormat::CamTools => camcraft_app::units::Unit::Millimeters,
-            ToolTableFormat::PathPilot | ToolTableFormat::Hurco => self.units(),
-        };
-        tool_table::export(&self.world, format, unit)
-    }
-
     pub(crate) fn export_tool_library_to(&mut self, path: &Path) {
-        let format = tool_table::detect_format(path, None).unwrap_or(ToolTableFormat::CamTools);
-        let written = self
-            .tool_library_text(format)
-            .and_then(|text| std::fs::write(path, text).map_err(|e| e.to_string()));
+        // The same app function as `cam.exportTools` and MCP (#6890).
+        let written = tool_table::export_for_path(&self.world, path, None, None)
+            .and_then(|out| std::fs::write(path, &out.text).map(|()| out.warnings).map_err(|e| e.to_string()));
         match written {
-            Ok(()) => *self.status = format!("tool library written to {}", path.display()),
+            // #8035: the file is written; each warning names a tool it states less of.
+            Ok(warnings) if warnings.is_empty() => *self.status = format!("tool library written to {}", path.display()),
+            Ok(warnings) => *self.status = format!("tool library written to {} - {}", path.display(), capped(&warnings)),
             Err(err) => self.refuse(ErrorScope::Tool, format!("tool library not exported: {err}")),
         }
     }
 
     pub(crate) fn import_tool_library_from(&mut self, path: &Path) {
-        let unit = self.units();
         let planned = std::fs::read_to_string(path)
             .map_err(|e| e.to_string())
-            .and_then(|text| tool_table::parse_import(&text, None, path, unit, false))
+            .and_then(|text| tool_table::parse_import_for(&self.world, &text, path, None, None))
             .and_then(|(_, lib)| {
-                ImportTools::with_options(&self.world, lib, self.tool_import_mode, self.import_tool_holders)
-                    .map_err(|e| e.to_string())
+                ImportTools::with_number_options(
+                    &self.world,
+                    lib,
+                    self.tool_import_mode,
+                    self.import_tool_holders,
+                    self.keep_tool_numbers,
+                    false,
+                )
+                .map_err(|e| e.to_string())
             });
         match planned {
             Ok(command) => {
@@ -108,4 +104,15 @@ impl State {
             Err(err) => self.refuse(ErrorScope::Tool, format!("tool library not imported: {err}")),
         }
     }
+}
+
+/// #8035: at most [`SHOWN`] warnings on the one status line, then how
+/// many more; MCP and scripts return the whole list.
+fn capped(warnings: &[String]) -> String {
+    const SHOWN: usize = 5;
+    let mut line = warnings.iter().take(SHOWN).cloned().collect::<Vec<_>>().join("; ");
+    if warnings.len() > SHOWN {
+        line.push_str(&format!("; and {} more", warnings.len() - SHOWN));
+    }
+    line
 }

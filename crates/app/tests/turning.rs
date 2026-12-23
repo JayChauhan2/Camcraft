@@ -64,6 +64,8 @@ mod turning_stock_approach;
 mod turning_thread;
 #[path = "turning/thread_fit.rs"]
 mod turning_thread_fit;
+#[path = "turning/thread_groove.rs"]
+mod turning_thread_groove;
 #[path = "turning/thread_helical.rs"]
 mod turning_thread_helical;
 #[path = "turning/transfer.rs"]
@@ -78,6 +80,10 @@ mod turning_transfer_post;
 mod turning_transfer_order;
 #[path = "turning/thread_infeed.rs"]
 mod turning_thread_infeed;
+#[path = "turning/thread_library.rs"]
+mod turning_thread_library;
+#[path = "turning/thread_taper.rs"]
+mod turning_thread_taper;
 
 use flecs_ecs::prelude::World;
 

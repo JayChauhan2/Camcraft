@@ -52,7 +52,7 @@ fn a_running_import_shows_its_progress_row_and_cancel_changes_nothing() {
     assert!(tx.send(Err(CommandError::Needs("late".into()))).is_err(), "the cancelled import's result is dropped");
     h.run_steps(2);
     assert_eq!((h.state().state.history.done_len(), h.state().state.doc_version), before, "the document is unchanged");
-    assert!(h.state().state.import_failure.is_none(), "a cancel is no failure");
+    assert!(h.state().state.import_failure().is_none(), "a cancel is no failure");
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn a_failed_import_lands_in_the_issues_card_and_its_notice() {
     h.run_steps(2);
     assert!(tx.send(Err(CommandError::Needs("the file has no solid".into()))).is_ok());
     h.run_steps(3);
-    let failure = h.state().state.import_failure.clone().expect("the failure is kept");
+    let failure = h.state().state.import_failure().clone().expect("the failure is kept");
     assert_eq!((failure.file.as_str(), failure.reason.as_str()), ("bracket.step", "the file has no solid"));
     let rows = crate::egui_app::issues_card::rows::collect(&h.state().state);
     assert!(
@@ -77,7 +77,7 @@ fn a_failed_import_lands_in_the_issues_card_and_its_notice() {
     h.get_by_label("OK").click();
     h.run_steps(3);
     assert!(h.query_by_label("the file has no solid").is_none(), "OK closes the notice");
-    assert!(h.state().state.import_failure.is_some(), "the row stays");
+    assert!(h.state().state.import_failure().is_some(), "the row stays");
     assert_eq!(h.state().state.history.done_len(), before, "a failed import writes no history");
     assert!(import_row(&h).is_none(), "the progress row has gone");
 }
@@ -243,17 +243,17 @@ fn cancel_stops_the_worker_and_the_next_import_waits_until_it_has_stopped() {
     ended.store(true, Ordering::Release);
     for _ in 0..200 {
         h.run_steps(1);
-        if h.state().state.import_failure.is_some() {
+        if h.state().state.import_failure().is_some() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    let failure = h.state().state.import_failure.clone().expect("the next import ran");
+    let failure = h.state().state.import_failure().clone().expect("the next import ran");
     assert!(failure.file.starts_with("camcraft-5955-missing-"), "{failure:?}");
 }
 
 #[test]
-fn a_document_switch_stops_a_running_import() {
+fn a_new_tab_keeps_a_running_import_with_its_old_document() {
     let mut h = shell_harness();
     h.run();
     let before = h.state().state.history.done_len();
@@ -262,10 +262,9 @@ fn a_document_switch_stops_a_running_import() {
     h.run_steps(2);
     let pending = &mut h.state_mut().state.pending;
     pending.push_back(CommandKind::NewDocument);
-    pending.push_back(CommandKind::ResolveUnsaved(crate::unsaved::UnsavedChoice::DontSave));
     h.run_steps(3);
-    assert!(stop.load(Ordering::Acquire), "the old document's import is told to stop");
-    assert!(tx.send(Err(CommandError::Needs("late".into()))).is_err(), "its result lands nowhere");
+    assert!(!stop.load(Ordering::Acquire), "the parked import keeps its worker");
+    assert!(tx.send(Err(CommandError::Needs("late".into()))).is_ok(), "its old receiver still exists");
     assert!(import_row(&h).is_none(), "no row after the switch");
     assert!(h.state().state.history.done_len() <= before, "nothing of the import is in the new document");
 }

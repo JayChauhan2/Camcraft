@@ -13,19 +13,23 @@ use crate::geometry::{
     IDENTITY_Q, Point3, Triangle, is_unit_quat, normalize_quat,
 };
 use crate::schema::{
-    Facets, Location, Name, Operation, OperationMeta, Selected, StockDef, ToolDef, Toolpath, Wcs,
+    Facets, Location, Name, Operation, OperationMeta, StockDef, ToolDef, Toolpath, Wcs,
 };
 use crate::stock::StockShape;
 
 mod chain_memo;
+mod face_memo;
 mod patch_memo;
 mod geometry;
 mod spatial;
 mod toolpath;
 mod tool_attachment;
+mod world_rev;
 
-pub use chain_memo::{chain_walks, resolve_chain};
+pub use chain_memo::{chain_walks, resolve_chain, resolve_chain_in};
+pub use face_memo::face_ids;
 pub use patch_memo::{patch_builds, patch_rings, patches};
+pub use world_rev::{geometry_revision, model_revision};
 pub use spatial::{
     anchor_point, entity_world_aabb, solid_world_aabb, solid_world_radius_about, stock_world_aabb,
     stock_world_aabb_for, world_facets,
@@ -38,6 +42,7 @@ use crate::tools::Tool;
 /// Create a named model entity at the origin with no geometry yet.
 #[must_use]
 pub fn spawn(world: &World, name: &str) -> Entity {
+    world_rev::entity_moved();
     *world
         .entity()
         .set(Name(name.to_string()))
@@ -45,14 +50,17 @@ pub fn spawn(world: &World, name: &str) -> Entity {
 }
 
 /// Land geometry on an entity - the ONLY writer of `Facets` (M5.3 A).
-/// Every landing moves the revision counter in the same step: the
-/// geometry signature memo keys by `(rev)`, so forgetting to move it
-/// is not a thing a call site can do. Commands that restore a past
+/// Every landing moves the revision counter and drops the geometry
+/// signature memo in the same step. The counter alone is no key: undo
+/// pins it back, and the next edit counts up to a number that other
+/// bytes had (#7462). Commands that restore a past
 /// revision pin it right back via [`set_rev`], paired with the exact
 /// bytes that revision carried.
 pub fn set_facets(world: &World, entity: &Entity, tris: std::sync::Arc<[Triangle]>) {
+    world_rev::facet_landed();
     let view = entity.entity_view(world);
     view.set(Facets { tris });
+    view.remove(world.component::<crate::schema::GeoSig>());
     let next = rev_of(world, entity).saturating_add(1);
     view.set(crate::schema::Revision(next));
 }
@@ -98,6 +106,7 @@ pub fn restore_transform(world: &World, entity: &Entity, loc: Location) {
 
 /// Delete an entity; Rust-owned components free via flecs's drop hooks.
 pub fn remove(world: &World, entity: &Entity) {
+    world_rev::entity_moved();
     entity.entity_view(world).destruct();
 }
 
@@ -121,10 +130,25 @@ pub fn transform_of(world: &World, entity: &Entity) -> Option<Location> {
     entity.entity_view(world).try_get::<&Location>(|l| *l)
 }
 
+thread_local! {
+    /// Name lookups made on this thread. A lookup walks every named
+    /// entity, so it is the unit a frame-cost or pick-cost test counts
+    /// (#7693: Select all pays one per pick, never one per candidate per
+    /// pick).
+    static NAME_SCANS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many name lookups [`find_by_name`] ran on this thread.
+#[must_use]
+pub fn name_scans() -> u64 {
+    NAME_SCANS.with(std::cell::Cell::get)
+}
+
 /// Resolve an entity by its `Name` component (commands reference entities by
 /// name so they stay invertible across undo/redo entity re-creation).
 #[must_use]
 pub fn find_by_name(world: &World, name: &str) -> Option<Entity> {
+    NAME_SCANS.with(|n| n.set(n.get().saturating_add(1)));
     let mut found = None;
     world.each_entity::<&Name>(|e, n| {
         if n.0 == name {
@@ -225,8 +249,9 @@ pub fn rev_of(world: &World, entity: &Entity) -> u64 {
 /// counter, so it must land together with the exact facets that value
 /// carried when it was current - undo restores both sides, the loader
 /// replays what the file remembered. A bare pin with foreign geometry
-/// would hand the signature memo a reused key; the pairing is the law.
+/// would give a derived record a reused key; the pairing is the law.
 pub fn set_rev(world: &World, entity: &Entity, rev: u64) {
+    world_rev::facet_landed();
     entity.entity_view(world).set(crate::schema::Revision(rev));
 }
 
@@ -339,20 +364,6 @@ pub fn has_toolpath(world: &World, entity: &Entity) -> bool {
         .entity_view(world)
         .try_get::<&Toolpath>(|_| ())
         .is_some()
-}
-
-/// Names of all currently-selected entities.
-#[must_use]
-pub fn selected_names(world: &World) -> Vec<String> {
-    named_entities(world)
-        .into_iter()
-        .filter(|(_, e)| e.entity_view(world).has(Selected))
-        .map(|(name, _)| name)
-        .collect()
-}
-
-pub fn is_selected(world: &World, entity: &Entity) -> bool {
-    entity.entity_view(world).has(Selected)
 }
 
 /// Destruct every named entity and detach its stock chain (new/open document).

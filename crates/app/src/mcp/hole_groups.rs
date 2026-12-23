@@ -11,7 +11,8 @@ use super::pick::req_model;
 use super::setup_tools::cmd_err;
 use super::tools::opt_str;
 use crate::commands::EditOperationParams;
-use crate::drilling::{Hole, HoleGroup, HoleType};
+use crate::drilling::{floor_state, Hole, HoleGroup, HoleType};
+use crate::geometry::Triangle;
 use crate::model;
 use crate::operation::{
     self, GroupOverride, HoleFilter, HoleOpKind, OpParams, PlannedHoleOp, SrcRef,
@@ -30,7 +31,10 @@ fn opt_pos_f64(a: &Map<String, Value>, k: &str) -> Result<Option<f64>, String> {
     }
 }
 
-fn hole_view(h: &Hole) -> Value {
+/// `floor` (#7032): `through`, `confirmed` (a floor closes the bore) or
+/// `unresolved` (a local exit above the part bottom: no floor is seen
+/// and no clearance past the wall end is proven).
+fn hole_view(tris: &[Triangle], h: &Hole) -> Value {
     json!({
         "xy": [fnum(h.xy.x), fnum(h.xy.y)],
         "diameter": fnum(2.0 * h.radius),
@@ -39,6 +43,7 @@ fn hole_view(h: &Hole) -> Value {
         "floor_z": fnum(h.floor_z),
         "through": h.through,
         "stepped": h.stepped,
+        "floor": floor_state(tris, h).label(),
     })
 }
 
@@ -59,15 +64,15 @@ fn centre_view(world: &flecs_ecs::prelude::World, setup: Option<&str>, src: &Src
     Ok(json!({ "brep_face": brep, "mesh_fit": sources.len() - brep, "mesh_fit_reasons": why }))
 }
 
-fn group_view(env: &Env, idx: usize, g: &HoleGroup) -> Value {
-    let suggested = HoleOpKind::default_for(&env.world, g);
+fn group_view(env: &Env, tris: &[Triangle], idx: usize, g: &HoleGroup) -> Value {
+    let suggested = HoleOpKind::default_for(env.session.world(), g);
     json!({
         "index": idx,
         "diameter": fnum(g.diameter),
         "hole_type": g.hole_type.label(),
         "count": g.holes.len(),
         "suggested_operation": suggested.label(),
-        "holes": g.holes.iter().map(hole_view).collect::<Vec<_>>(),
+        "holes": g.holes.iter().map(|h| hole_view(tris, h)).collect::<Vec<_>>(),
     })
 }
 
@@ -145,21 +150,28 @@ fn detect_for_model(env: &mut Env, a: &Map<String, Value>, model_name: &str) -> 
         }
     }
     req_model(env, model_name)?;
-    let setup = crate::setup::active(&env.world);
+    let setup = crate::setup::active(env.session.world());
     let src = SrcRef::Entity(model_name.to_owned());
-    let groups = operation::detect_hole_groups(&env.world, setup.as_deref(), &src)?;
+    let groups = operation::detect_hole_groups(env.session.world(), setup.as_deref(), &src)?;
+    // The same facets recognition read, for the floor reading of each hole.
+    let tris = operation::source_facets(env.session.world(), setup.as_deref(), &src)?;
     let hole_count: usize = groups.iter().map(|g| g.holes.len()).sum();
-    let rows: Vec<Value> = groups.iter().enumerate().map(|(i, g)| group_view(env, i, g)).collect();
+    let mut rows: Vec<Value> = groups.iter().enumerate().map(|(i, g)| group_view(env, &tris, i, g)).collect();
     let found: Vec<Hole> = groups.iter().flat_map(|g| g.holes.iter().copied()).collect();
-    let centres = centre_view(&env.world, setup.as_deref(), &src, &found)?;
+    let centres = centre_view(env.session.world(), setup.as_deref(), &src, &found)?;
     let mut out = json!({
         "model": model_name,
         "frame": "world",
         "hole_count": hole_count,
         "group_count": groups.len(),
-        "groups": rows,
         "centre_source": centres,
     });
+    // #6374 S4: name the modeled threads. Nothing leaves its group.
+    if let Some(entity) = model::find_by_name(env.session.world(), model_name) {
+        let named = crate::thread_holes::named(env.session.world(), &entity, setup.as_deref());
+        super::hole_thread_view::add(&mut out, &mut rows, &groups, &named);
+    }
+    out["groups"] = Value::Array(rows);
     let Some(indices) = parse_create_indices(a, groups.len())? else {
         if a.get("operations").is_some_and(|v| !v.is_null()) {
             return Err("\"operations\" goes with \"create\"".into());
@@ -176,12 +188,12 @@ fn detect_for_model(env: &mut Env, a: &Map<String, Value>, model_name: &str) -> 
     let mut plans: Vec<(usize, PlannedHoleOp)> = Vec::with_capacity(indices.len());
     for (pos, &gi) in indices.iter().enumerate() {
         let ov = override_for(a, gi, pos)?;
-        let plan = operation::plan_hole_group_operation(&env.world, &src, &groups[gi], &ov, &mut reserved)?;
+        let plan = operation::plan_hole_group_operation(env.session.world(), &src, &groups[gi], &ov, &mut reserved)?;
         plans.push((gi, plan));
     }
     let only_plans: Vec<PlannedHoleOp> = plans.iter().map(|(_, p)| p.clone()).collect();
-    let batch = operation::create_hole_group_batch(&env.world, &only_plans)?;
-    env.history.execute(&env.world, batch);
+    let batch = operation::create_hole_group_batch(env.session.world(), &only_plans)?;
+    env.session.execute(batch);
     let created: Vec<Value> = plans
         .iter()
         .map(|(gi, p)| {
@@ -208,8 +220,8 @@ fn detect_for_op(env: &mut Env, a: &Map<String, Value>, op_name: &str) -> Result
         }
     }
     let key = find_op(env, op_name)?;
-    let e = model::find_by_name(&env.world, &key).ok_or_else(|| format!("no operation named '{key}'"))?;
-    let op = model::operation_of(&env.world, &e).ok_or_else(|| format!("'{key}' is not an operation"))?;
+    let e = model::find_by_name(env.session.world(), &key).ok_or_else(|| format!("no operation named '{key}'"))?;
+    let op = model::operation_of(env.session.world(), &e).ok_or_else(|| format!("'{key}' is not an operation"))?;
     let hole_type = match opt_str(a, "hole_type")? {
         None => None,
         Some(w) => Some(
@@ -223,20 +235,20 @@ fn detect_for_op(env: &mut Env, a: &Map<String, Value>, op_name: &str) -> Result
         hole_type,
     };
     let operation::DetectedHoles { params: next, skipped, undersize, counterbores } =
-        operation::detect_holes_filtered(&env.world, &key, &op.params, op.setup.as_deref(), &op.src, &filter)?;
+        operation::detect_holes_filtered(env.session.world(), &key, &op.params, op.setup.as_deref(), &op.src, &filter)?;
     // An external thread lists bosses, which no hole face answers.
     let stored: &[Hole] = match &next {
         OpParams::Drill { holes, .. } | OpParams::Bore { holes, .. } | OpParams::Thread { holes, external: false, .. } => holes,
         _ => &[],
     };
-    let centres = centre_view(&env.world, op.setup.as_deref(), &op.src, stored)?;
+    let centres = centre_view(env.session.world(), op.setup.as_deref(), &op.src, stored)?;
     let (holes, radial) = match &next {
         OpParams::Drill { holes, cross, .. } => (holes.len(), cross.len()),
         OpParams::Bore { holes, .. } | OpParams::Thread { holes, .. } => (holes.len(), 0),
         _ => (0, 0),
     };
-    let cmd = EditOperationParams::new(&env.world, &key, next).map_err(cmd_err)?;
-    env.history.execute(&env.world, cmd);
+    let cmd = EditOperationParams::new(env.session.world(), &key, next).map_err(cmd_err)?;
+    env.session.execute(cmd);
     Ok(json!({
         "operation": key,
         "holes": holes,

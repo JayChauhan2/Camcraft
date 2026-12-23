@@ -113,8 +113,8 @@ above it).
 When **3D Adaptive** falls back to Offset rings, it raises an
 **Adaptive fell back to Offset rings** warning counting one for each
 fallback level (and area).
-Read the operation's warnings and path notes: the notes name each area
-and why the adaptive planner could not cut it. For example, an offset
+The operation page's status lists each fallback note under the warning:
+the notes name each area and why the adaptive planner could not cut it. For example, an offset
 shell keeps Offset rings because the adaptive plan's lifted returns are
 proved on a plane. The fallback warning is advisory: **the post is not
 held**, because the rings still undergo verification. A collision or
@@ -338,8 +338,8 @@ changes. A link that clears the model keeps the retract height. The
 descent to the next ring is checked from the height that the link uses.
 
 With a ball-nose there is no stepdown: the levels drop by 2 x sqrt(tool
-radius x Cusp height), so the cusp under the ball stays within the Cusp
-height.
+radius x Cusp height), so the cusp under the ball is about the Cusp
+height (a little more at a coarse Cusp height).
 
 **Flat end mill or bull-nose (Waterline only).** Pick the Waterline
 pattern and state a **Stepdown**. Every level from Top to Bottom is cut as

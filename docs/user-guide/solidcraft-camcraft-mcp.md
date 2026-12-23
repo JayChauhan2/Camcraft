@@ -196,14 +196,14 @@ uses geometry, not a promise that every CAD feature maps to a CAM operation.
 |---|---|
 | `generate` | `{"name":"Drill1"}` |
 | `verify` | `{}` |
-| `save_project` | `{"path":"/home/USER/cad-cam-demo/plate.camproj"}` |
+| `save_project` | `{"path":"/home/USER/cad-cam-demo/plate.cc"}` |
 
 Read every generation note and verification finding. `verify` reports
 `ok`, `held_by`, operation findings and a program-level `gate`. A successful
 MCP exchange is not a passing verification. Stop on a refusal, stale path,
 blocking warning or failed gate. Correct the cause and verify again; do not
 remove a safety check to get a pass. Approve the project write when prompted.
-Keep the saved `.camproj` separate from the CAD file.
+Keep the saved `.cc` project separate from the CAD file.
 
 ## Change the CAD file without silently changing the program
 
@@ -260,6 +260,11 @@ the source face record of the model under the optional key
   Require explicit confirmation for `post`, `load_machine` and
   `edit_machine`, with exact arguments visible. CamCraft's live window gate
   never auto-approves those calls. File and limit changes can also prompt.
+  When a gated call runs against the live window, CamCraft opens an
+  `"Approve <tool>?"` dialog in the CamCraft window and refuses the call
+  until you approve it there, after which the client must send the same
+  call again with the same arguments (if another CamCraft dialog is open,
+  close it first and retry).
   A headless server does not supply this window approval UI; do not assume
   it does. This walkthrough makes no `post` call. Before any later post,
   a person must confirm the machine, control, post, workholding, tools,

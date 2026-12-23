@@ -87,6 +87,9 @@ fn world() -> (World, History) {
         max_tilt_deg: 60.0,
         stated_axis: None,
         picks: Default::default(),
+        stock_to_leave: 0.0,
+        stepdown: None,
+        max_passes: None,
     };
     let op = CreateOperation::new(&world, "OP", "BN-0600", SrcRef::Entity("bar".into()), params);
     h.execute(&world, op.expect("create"));

@@ -7,6 +7,11 @@
 use super::{tmp_dir, write_bored_disc_stl, Client};
 use serde_json::json;
 
+// #3482: the drill cycle word `chip_break_tap` (a rigid tap with pecks), a
+// sibling cycle word on the same disc (declared here: the 400-line law).
+#[path = "drill_chip_break_tap.rs"]
+mod drill_chip_break_tap;
+
 fn cycle_lines(text: &str, word: &str) -> usize {
     text.lines().filter(|l| l.split_whitespace().any(|w| w == word)).count()
 }
@@ -52,3 +57,11 @@ fn the_deep_cycle_word_posts_full_retract_pecks_and_rides_the_project_file() {
 // drill-cycle group (it keeps the full `mcp.rs` module list from growing).
 #[path = "spot_drill_897.rs"]
 mod spot_drill_897;
+
+// #7235: the cut time of the deep cycle, a sibling file of this group.
+#[path = "drill_deep_time_7235.rs"]
+mod drill_deep_time_7235;
+
+// #4095: the deep-hole pecking group, a sibling file of this drill-cycle group.
+#[path = "deep_peck_group.rs"]
+mod deep_peck_group;

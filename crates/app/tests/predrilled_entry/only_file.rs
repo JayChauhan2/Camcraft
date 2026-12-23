@@ -84,11 +84,16 @@ fn each_key_steps_the_file_to_its_own_version_and_both_keys_to_the_higher_one() 
     // #5172: the spindle override step (v101) stands above the edge-follow
     // step.
     const { assert!(project::OP_SPINDLE_RPM_PROJECT_VERSION > project::EDGE_FOLLOW_PROJECT_VERSION) };
-    // #7127: the manual-load tool step (v102) stands above the spindle override step.
+    // #7127: the manual-load tool step (v102) stands above it.
     const { assert!(project::MANUAL_LOAD_PROJECT_VERSION > project::OP_SPINDLE_RPM_PROJECT_VERSION) };
-    // #4599: the sub-spindle step (v104) stands above the spindle override
+    // #6137: the maximum chip load step (v103) stands above it; #7882's v104 above that.
+    const { assert!(project::MAX_CHIP_LOAD_PROJECT_VERSION > project::MANUAL_LOAD_PROJECT_VERSION) };
+    const { assert!(project::CONTOUR_TAB_PROJECT_VERSION > project::MAX_CHIP_LOAD_PROJECT_VERSION) };
+    // #4095: the deep-hole pecking step (v108) stands above it.
+    const { assert!(project::DEEP_PECK_PROJECT_VERSION > project::CONTOUR_TAB_PROJECT_VERSION) };
+    // #4599: the sub-spindle step (v110) stands above the deep-hole pecking
     // step and is the newest this build reads.
-    const { assert!(project::SUB_SPINDLE_PROJECT_VERSION > project::OP_SPINDLE_RPM_PROJECT_VERSION) };
+    const { assert!(project::SUB_SPINDLE_PROJECT_VERSION > project::DEEP_PECK_PROJECT_VERSION) };
     assert_eq!(project::NEWEST_PROJECT_VERSION, project::SUB_SPINDLE_PROJECT_VERSION);
     let saved = |p: OpParams| {
         let (world, mut h) = world();

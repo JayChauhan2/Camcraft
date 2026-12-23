@@ -24,7 +24,8 @@ camcraft-cli - CamCraft headless batch lane (clean-room)
 
 USAGE:
     camcraft-cli script   <job.js|job.camscript>
-    camcraft-cli process  <job.camproj> [-o <out.nc>] [--cps <name|file.cps>]
+    camcraft-cli process  <job.cc> [-o <out.nc>] [--cps <name|file.cps>]
+    camcraft-cli sim-job  <job.cc> [--setup <name>] -o <directory>
     camcraft-cli mcp      [--allow-post-save | --connect <host:port>]
     camcraft-cli help
     camcraft-cli version
@@ -37,6 +38,7 @@ COMMANDS:
               cam.d.ts types them; every world write rides the commands)
     process   headless project processing: load, generate, and - with
               -o - post; verify's verdict is the exit code
+    sim-job   write one setup's sim job (part, stock, tools, planned paths)
     export-agie-inspection    write one zero-step Classic 2S inspection setup
     mcp       a Model Context Protocol server on stdio (JSON-RPC 2.0):
               an AI agent drives one headless document through tools;
@@ -75,18 +77,19 @@ Exit: 0 stood, 1 refused, 2 usage.
 ";
 
 const PROCESS_USAGE: &str = "\
-camcraft-cli process <job.camproj> [-o <out.nc>] [--cps <name|file.cps>] [--post-option <k=v>]...
+camcraft-cli process <job.cc> [-o <out.nc>] [--cps <name|file.cps>] [--post-option <k=v>]... [--planner <v1|v2>]
 
     headless project processing: load, generate, and - with -o - post;
     verify's verdict is the exit code
 
 ARGUMENTS:
-    <job.camproj>     the project to bring current
+    <job.cc>          the project to bring current
 
 OPTIONS:
     -o, --out <out.nc>          post the program to this file
     --cps <name|file.cps>       the post to use (takes effect with -o)
     --post-option <k=v>         override a post script option (repeatable; with -o)
+    --planner <v1|v2>           the planner of this run (default v1; v2: DEBUGGING V2 PATHS)
     -h, --help                  print this usage and exit 0
 
 Exit: 0 stood, 1 refused, 2 usage.
@@ -117,7 +120,7 @@ Exit: 0 stood, 1 session ended with an error, 2 usage.
 ";
 
 const AGIE_INSPECTION_USAGE: &str = "\
-camcraft-cli export-agie-inspection <job.camproj> <operation> <new-directory>
+camcraft-cli export-agie-inspection <job.cc> <operation> <new-directory>
 
     Export one nominal 10 mm die opening with a 3 mm threading hole and zero working steps.
     Physical stock XY is unknown. Native length and width are zero.
@@ -130,9 +133,10 @@ OPTIONS:
 /// text. The one list `command_usage` reads and the help test walks,
 /// so a lane added here is checked and a lane added elsewhere is
 /// caught by the test's cross-check against the top-level COMMANDS.
-pub const HELP_LANES: [(&str, &str); 6] = [
+pub const HELP_LANES: [(&str, &str); 7] = [
     ("script", SCRIPT_USAGE),
     ("process", PROCESS_USAGE),
+    ("sim-job", crate::cli_exports::SIM_JOB_USAGE),
     ("mcp", MCP_USAGE),
     ("export-agie-inspection", AGIE_INSPECTION_USAGE),
     ("--ui", crate::cli_ui::UI_USAGE),
@@ -159,6 +163,7 @@ fn process_script(
     out: Option<&Path>,
     cps: Option<&str>,
     post_options: &Map<String, Value>,
+    planner: Option<&str>,
 ) -> String {
     let mut opts = json!({ "to": out.map(|p| p.display().to_string()) });
     if let Some(c) = cps {
@@ -167,10 +172,12 @@ fn process_script(
     if !post_options.is_empty() {
         opts["options"] = Value::Object(post_options.clone());
     }
-    let mut s = format!(
-        "cam.load({});\ncam.generate();\n",
-        json!(proj.display().to_string())
-    );
+    let mut s = format!("cam.load({});\n", json!(proj.display().to_string()));
+    // #8180: the planner of the run, after the load and before the generate.
+    if let Some(p) = planner {
+        s.push_str(&format!("cam.call(\"set_planner\", {});\n", json!({ "planner": p })));
+    }
+    s.push_str("cam.generate();\n");
     if out.is_some() {
         s.push_str(&format!("cam.post({opts});\n"));
     }
@@ -223,7 +230,7 @@ pub fn run(args: &[String]) -> i32 {
         "--ui" => crate::cli_ui::run(&args[1..]),
         // #3751 part 2: write the AI agent skill for this CLI.
         "--skill" => crate::cli_skill::run(&args[1..]),
-        // Any position: `process x.camproj --help` answers too. Checked
+        // Any position: `process x.cc --help` answers too. Checked
         // before the lane parses, so no lane starts (or reads stdin).
         lane => match command_usage(lane) {
             Some(text) if args[1..].iter().any(|a| a == "--help" || a == "-h") => {
@@ -233,7 +240,8 @@ pub fn run(args: &[String]) -> i32 {
             _ => match lane {
                 "script" => lane_script(&args[1..]),
                 "process" => lane_process(&args[1..]),
-                "export-agie-inspection" => lane_agie_inspection(&args[1..]),
+                "sim-job" => crate::cli_exports::sim_job(&args[1..]),
+                "export-agie-inspection" => crate::cli_exports::agie_inspection(&args[1..]),
                 "mcp" => lane_mcp(&args[1..]),
                 other => {
                     eprintln!("camcraft-cli: unknown command {other:?} (try help)");
@@ -242,16 +250,6 @@ pub fn run(args: &[String]) -> i32 {
             },
         },
     }
-}
-
-fn lane_agie_inspection(args: &[String]) -> i32 {
-    let [project, operation, directory] = args else {
-        eprintln!("Use export-agie-inspection <job.camproj> <operation> <new-directory>");
-        return 2;
-    };
-    let call = json!({"operation":operation, "directory":directory});
-    let source = format!("cam.load({});\ncam.call(\"export_agie_inspection\", {call})", json!(project));
-    report(&script::run(&source), true)
 }
 
 pub(crate) fn read_source(path: &Path) -> Option<String> {
@@ -286,6 +284,7 @@ fn lane_process(args: &[String]) -> i32 {
     let mut out: Option<PathBuf> = None;
     let mut cps: Option<String> = None;
     let mut post_opt_specs: Vec<String> = Vec::new();
+    let mut planner: Option<&str> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -308,19 +307,19 @@ fn lane_process(args: &[String]) -> i32 {
                     eprintln!("camcraft-cli: --post-option needs key=value");
                     return 2;
                 };
-                match spec.split_once('=') {
-                    Some((k, _)) if !k.trim().is_empty() => {}
-                    Some(_) => {
-                        eprintln!("camcraft-cli: --post-option key must not be empty in '{spec}'");
-                        return 2;
-                    }
-                    None => {
-                        eprintln!("camcraft-cli: --post-option expects key=value, got '{spec}'");
-                        return 2;
-                    }
+                if let Err(e) = posting::split_cli_post_option(spec) {
+                    eprintln!("camcraft-cli: {e}");
+                    return 2;
                 }
                 post_opt_specs.push(spec.clone());
             }
+            "--planner" => match it.next().map(String::as_str) {
+                Some(p @ ("v1" | "v2")) => planner = Some(p),
+                _ => {
+                    eprintln!("camcraft-cli: --planner needs v1 or v2");
+                    return 2;
+                }
+            },
             other if other.starts_with('-') => {
                 eprintln!("camcraft-cli: unknown option {other:?} (try help)");
                 return 2;
@@ -335,11 +334,11 @@ fn lane_process(args: &[String]) -> i32 {
         }
     }
     let Some(path) = proj else {
-        eprintln!("camcraft-cli: process needs a .camproj project");
+        eprintln!("camcraft-cli: process needs a .cc (or .camproj) project");
         return 2;
     };
-    if path.extension().is_none_or(|e| !e.eq_ignore_ascii_case("camproj")) {
-        eprintln!("camcraft-cli: {} is not a .camproj project", path.display());
+    if !crate::project::extension::is_project_path(&path) {
+        eprintln!("camcraft-cli: {} is not a .cc or .camproj project", path.display());
         return 2;
     }
     if out.is_none() && !post_opt_specs.is_empty() {
@@ -353,7 +352,7 @@ fn lane_process(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let source = process_script(&path, out.as_deref(), cps.as_deref(), &post_options);
+    let source = process_script(&path, out.as_deref(), cps.as_deref(), &post_options, planner);
     report(&script::run(&source), out.is_some())
 }
 

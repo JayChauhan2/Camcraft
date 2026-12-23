@@ -5,6 +5,8 @@
 use super::digest::{self, w};
 use super::*;
 
+mod rotary_parallel_ladder; // #7472: split out (the 400-line law).
+
 impl OpParams {
     /// The digest bytes of the 5-axis, rotary and swarf kinds;
     /// `stamp_with` dispatches here exhaustively, so any other kind never
@@ -217,6 +219,19 @@ impl OpParams {
                     h.write_u8(0x51);
                     w(h, c);
                 }
+                // #7409: an allowance edit regenerates; 0 adds no bytes, so
+                // every op without one keeps its hash.
+                if let OpParams::RotaryParallel { stock_to_leave, .. } = self
+                    && *stock_to_leave != 0.0
+                {
+                    h.write(b"rotary-stock-to-leave");
+                    w(h, *stock_to_leave);
+                }
+                // #7472: a stepdown or cap edit regenerates; unset adds
+                // no bytes, so every op without one keeps its hash.
+                if let OpParams::RotaryParallel { stepdown, max_passes, .. } = self {
+                    rotary_parallel_ladder::write(h, *stepdown, *max_passes);
+                }
             }
             // The flow band's digest (#2826, tag 48): the or-pattern
             // above cannot take it - the picks replaced the station
@@ -234,9 +249,13 @@ impl OpParams {
                 climb,
                 link_style,
                 lateral_shift,
+                stock_to_leave,
+                stepdown,
+                max_passes,
                 lead_deg,
                 lag_deg,
                 max_tilt_deg,
+                pass_lead,
                 stated_axis,
             } => {
                 w(h, *tolerance);
@@ -266,6 +285,8 @@ impl OpParams {
                 for v in [*lead_deg, *lag_deg, *max_tilt_deg] {
                     w(h, v);
                 }
+                // #6762 part 1b: a lead edit regenerates; off keeps the hash.
+                digest::w_tagged(h, b"rotary-flow-tangential-lead", pass_lead.radius());
                 if let Some(v) = stated_axis {
                     h.write(b"rotary-op-stated-axis");
                     for c in v {
@@ -277,6 +298,22 @@ impl OpParams {
                 if *lateral_shift != 0.0 {
                     h.write(b"rotary-flow-lateral-shift");
                     w(h, *lateral_shift);
+                }
+                // #7409: an allowance edit regenerates; 0 adds no bytes, so
+                // every op without one keeps its hash.
+                if *stock_to_leave != 0.0 {
+                    h.write(b"rotary-stock-to-leave");
+                    w(h, *stock_to_leave);
+                }
+                // #7470: a stepdown or cap edit regenerates; unset adds
+                // no bytes, so every op without one keeps its hash.
+                if let Some(v) = stepdown {
+                    h.write(b"rotary-flow-stepdown");
+                    w(h, *v);
+                }
+                if let Some(m) = max_passes {
+                    h.write(b"rotary-flow-max-passes");
+                    h.write_u32(*m);
                 }
             }
             // The guided passes' digest (#6462, tag 51): every number
@@ -291,10 +328,14 @@ impl OpParams {
                 plunge_feed,
                 climb,
                 lateral_shift,
+                stock_to_leave,
+                stepdown,
+                max_passes,
                 axial_window,
                 lead_deg,
                 lag_deg,
                 max_tilt_deg,
+                pass_lead,
                 stated_axis,
             } => {
                 w(h, *tolerance);
@@ -316,11 +357,33 @@ impl OpParams {
                     w(h, *a);
                     w(h, *b);
                 }
+                // #6762 part 2: a lead edit regenerates; off adds no
+                // bytes, so every op without one keeps its hash.
+                if let Some(radius) = pass_lead.radius() {
+                    h.write(b"rotary-guided-tangential-lead");
+                    w(h, radius);
+                }
                 if let Some(v) = stated_axis {
                     h.write(b"rotary-op-stated-axis");
                     for c in v {
                         w(h, *c);
                     }
+                }
+                // #7409: an allowance edit regenerates; 0 adds no bytes, so
+                // every op without one keeps its hash.
+                if *stock_to_leave != 0.0 {
+                    h.write(b"rotary-stock-to-leave");
+                    w(h, *stock_to_leave);
+                }
+                // #7471: a stepdown or cap edit regenerates; unset adds
+                // no bytes, so every op without one keeps its hash.
+                if let Some(v) = stepdown {
+                    h.write(b"rotary-guided-stepdown");
+                    w(h, *v);
+                }
+                if let Some(m) = max_passes {
+                    h.write(b"rotary-guided-max-passes");
+                    h.write_u32(*m);
                 }
             }
             // The wrap ladder, the stamped ladder and the advanced

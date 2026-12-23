@@ -15,6 +15,8 @@ use super::*;
 
 #[path = "boundary_ctx_entry.rs"]
 mod entry;
+#[path = "stamp_salts.rs"]
+mod salts;
 pub(super) use entry::{area_ctx_of, part_solid_of};
 
 /// Resolve the operation's area controls against the world, or `None`
@@ -87,9 +89,7 @@ fn build(world: &World, op: &Operation, tool_r: f64, material: &Material, part_s
     let oz = frame.map_or(0.0, |f| f.origin.z);
     let local: Option<Vec<Triangle>> = frame.as_ref().map(|f| f.local_facets(&material.facets));
     let facets: &[Triangle] = local.as_deref().unwrap_or(&material.facets);
-    let stock_name = crate::setup::stock_entity_name(world, setup);
-    let stock = model::find_by_name(world, &stock_name)
-        .and_then(|e| model::world_facets(world, &e))
+    let stock = crate::setup_stock::effective_stock_facets(world, setup)
         .map(|f| match &frame {
             None => f,
             Some(fr) => fr.local_facets(&f),
@@ -234,17 +234,24 @@ pub fn op_stamp(world: &World, op: &Operation, op_name: &str) -> Option<GenStamp
 /// [`op_stamp`] at an explicit generator-output version (#3704's test
 /// seam, `stamp_at`): what a document saved before a bump carries.
 pub(super) fn op_stamp_at(world: &World, op: &Operation, op_name: &str, version: u64) -> Option<GenStamp> {
-    op_stamp_salted(world, op, op_name, version, true)
+    op_stamp_salted(world, op, op_name, version, true, true, true)
 }
 
 /// [`op_stamp`] as a project saved before #5678 carries it (the test seam
 /// of its salt).
 #[cfg(test)]
 pub(super) fn op_stamp_before_5678(world: &World, op: &Operation, op_name: &str) -> Option<GenStamp> {
-    op_stamp_salted(world, op, op_name, GENERATOR_OUTPUT_VERSION, false)
+    op_stamp_salted(world, op, op_name, GENERATOR_OUTPUT_VERSION, false, true, true)
 }
 
-fn op_stamp_salted(world: &World, op: &Operation, op_name: &str, version: u64, salt_5678: bool) -> Option<GenStamp> {
+/// [`op_stamp`] as a project saved before #5998 carries it (the test seam
+/// of its salt).
+#[cfg(test)]
+pub(super) fn op_stamp_before_5998(world: &World, op: &Operation, op_name: &str) -> Option<GenStamp> {
+    op_stamp_salted(world, op, op_name, GENERATOR_OUTPUT_VERSION, true, false, true)
+}
+
+fn op_stamp_salted(world: &World, op: &Operation, op_name: &str, version: u64, salt_5678: bool, salt_5998: bool, salt_8063: bool) -> Option<GenStamp> {
     let base = stamp_at(world, &op.tool, &op.src, &op.params, op_name, op.setup.as_deref(), version)?;
     if op.area.is_default() {
         return Some(base);
@@ -314,7 +321,12 @@ fn op_stamp_salted(world: &World, op: &Operation, op_name: &str, version: u64, s
     };
     h.write_usize(a.extra.len());
     for b in &a.extra {
-        h.write_u8(u8::from(b.mode == BoundaryMode::Exclude));
+        // Include 0 and Exclude 1 keep the bytes they always stamped.
+        h.write_u8(match b.mode {
+            BoundaryMode::Include => 0,
+            BoundaryMode::Exclude => 1,
+            BoundaryMode::Limit => 2,
+        });
         match &b.shape {
             BoundaryShape::Picks(p) => {
                 h.write_u8(0);
@@ -337,7 +349,7 @@ fn op_stamp_salted(world: &World, op: &Operation, op_name: &str, version: u64, s
         }
     }
     // The stock outline closes open boundaries and bounds Face's run-out.
-    if let Some(b) = model::stock_world_aabb_for(world, op.setup.as_deref()) {
+    if let Some(b) = crate::setup_stock::effective_stock_aabb(world, op.setup.as_deref()) {
         for v in [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z] {
             w(&mut h, v);
         }
@@ -371,17 +383,7 @@ fn op_stamp_salted(world: &World, op: &Operation, op_name: &str, version: u64, s
             h.write_u64(model::geometry_signature(world, &e)?);
         }
     }
-    // #5678: a 3D Pocket on picked faces whose one Boundary edit is a
-    // positive offset now grows the picked footprint. A path cached before
-    // that read the footprint ungrown: the salt makes it read Stale. Only
-    // this case is salted, so every other saved project keeps its stamp.
-    if salt_5678
-        && matches!(op.params, super::types::OpParams::Pocket3D { .. })
-        && matches!(op.src, super::types::SrcRef::Selection(_))
-        && a.grows_selection().is_some()
-    {
-        h.write(b"camcraft-pocket3d-picked-offset-5678");
-    }
+    salts::write(op, salt_5678, salt_5998, salt_8063, &mut h);
     Some(GenStamp(h.finish()))
 }
 

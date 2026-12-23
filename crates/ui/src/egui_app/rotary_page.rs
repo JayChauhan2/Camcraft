@@ -9,6 +9,38 @@
 
 use super::fields::*;
 
+/// #7409: the radial stock to leave of the rotary ball kinds (Rotary
+/// Parallel, Rotary Flow, Rotary Guided), one row for all three.
+pub(super) fn leave_row(ui: &mut Ui, u: Unit, v: &mut f64) {
+    prop_row(ui, "Stock to leave", |ui| num(ui, u, v));
+    hint(ui, "radial: the ball stays this far off the part along the surface normal, for a later finish pass; 0 cuts to size. A negative value is refused");
+}
+
+/// The close of each kind's stepdown hint: what its ladder needs.
+pub(super) const FLOW_NEEDS: &str = "Needs the setup's stock. The Lift link style lifts over what has no stock; a spiral style stays in the cut, one spiral a level, and where it dives down a wall the ball's side may meet more than one stepdown (a warning on the operation names the level)";
+const PARALLEL_NEEDS: &str = "Needs the setup's stock, a centre-cutting ball and no radial Top or Bottom. Refused with \"Do not touch\" items, and on a part that is no shape of revolution";
+
+/// #7470 (Rotary Flow), #7471 (Rotary Guided), #7472 (Rotary Parallel): the radial stepdown and
+/// the cap on its levels; `needs` closes the hint with the kind's own terms.
+pub(super) fn stepdown_rows(ui: &mut Ui, u: Unit, stepdown: &mut Option<f64>, max_passes: &mut Option<u32>, needs: &str) {
+    auto_opt(ui, "Stepdown (radial)", "One pass", stepdown, "full depth", 1.0, |ui, s| num(ui, u, s));
+    hint(ui, &format!("rough in levels: each level is the finishing pattern held one stepdown inside the level above, from the stock's outer radius down to the stock to leave, so no level cuts deeper than the stepdown radially at its stations. A level skips moves outside the stock and, with no lead or side tilt, the moves the level above already cut. {needs}"));
+    if stepdown.is_none() {
+        *max_passes = None; // a cap caps the stepdown's levels only
+    } else {
+        prop_row(ui, "Max passes", |ui| {
+            let mut capped = max_passes.is_some();
+            if super::layout::checkbox(ui, &mut capped, "Cap").changed() {
+                *max_passes = capped.then_some(10);
+            }
+            if let Some(m) = max_passes.as_mut() {
+                int_range_row(ui, m, 1..=camcraft_app::multiaxis::MAX_LEVELS as u32);
+            }
+        });
+        hint(ui, "the most levels the stepdown may cut; a stock that needs more levels is refused, never cut in fewer");
+    }
+}
+
 pub(super) fn axis_readback(ui: &mut Ui, unit: Unit, axis: Option<camcraft_app::rotary_stated::ResolvedAxis>) {
     use super::layout::readout;
     use camcraft_app::rotary_stated::AxisSource;
@@ -69,19 +101,16 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
             stated_axis,
             picks: _,
         } => {
+            if tab == SEC_HEIGHTS {
+                super::heights_page::rotary_z_rows(ui, world, op_ctx.as_deref(), clearance_r.is_some(), (clearance_z, retract_z, top_z, bottom_z));
+            }
             rotary_editor(
                 ui,
-                world,
-                op_ctx.as_deref(),
                 u,
                 tab,
                 tolerance,
                 chord_tolerance,
                 None,
-                clearance_z,
-                retract_z,
-                top_z,
-                bottom_z,
                 feed,
                 plunge_feed,
                 climb,
@@ -120,20 +149,19 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
             max_tilt_deg,
             stated_axis,
             picks: _,
+            stock_to_leave,
+            stepdown, max_passes,
         } => {
+            if tab == SEC_HEIGHTS {
+                super::heights_page::rotary_z_rows(ui, world, op_ctx.as_deref(), clearance_r.is_some(), (clearance_z, retract_z, top_z, bottom_z));
+            }
             rotary_editor(
                 ui,
-                world,
-                op_ctx.as_deref(),
                 u,
                 tab,
                 tolerance,
                 chord_tolerance,
                 Some(stepover),
-                clearance_z,
-                retract_z,
-                top_z,
-                bottom_z,
                 feed,
                 plunge_feed,
                 climb,
@@ -142,6 +170,10 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
                 max_tilt_deg,
                 stated_axis,
             );
+            if tab == SEC_PASSES {
+                leave_row(ui, u, stock_to_leave);
+                stepdown_rows(ui, u, stepdown, max_passes, PARALLEL_NEEDS);
+            }
             if tab == SEC_HEIGHTS {
                 radial_rows(
                     ui, world, op_ctx.as_deref(), stated,
@@ -188,14 +220,9 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
                 rotary_stated_axis_editor(ui, stated_axis);
             }
             if tab == SEC_HEIGHTS {
-                height_editor(
-                    ui,
-                    "Clearance Z",
-                    world,
-                    op_ctx.as_deref(),
-                    clearance_z,
-                    "rotary_offset.clearance",
-                );
+                if clearance_r.is_none() || !super::heights_page::height_resolves(ui, world, op_ctx.as_deref(), clearance_z) {
+                    height_editor(ui, "Clearance Z", world, op_ctx.as_deref(), clearance_z, "rotary_offset.clearance");
+                }
                 height_editor(
                     ui,
                     "Top Z",

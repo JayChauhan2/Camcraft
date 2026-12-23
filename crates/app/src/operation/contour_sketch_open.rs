@@ -29,13 +29,38 @@ pub(super) fn side_refusal(world: &World, src: &SrcRef, params: &OpParams) -> Op
     whole_source_refusal(world, src, params)
 }
 
+/// #7434: the refusal of a negative wall stock on a source that reads a part.
+pub(super) const NEGATIVE_WALL_ON_PART: &str = "a negative stock_to_leave (an undersize wall) is cut on drawn chains only - \
+    this source reads the part's own walls, which its gouge and depth laws hold at 0 or more; set stock_to_leave to 0 or more, \
+    or contour a drawn chain";
+
 pub(super) fn whole_source_refusal(world: &World, src: &SrcRef, params: &OpParams) -> Option<String> {
-    let OpParams::Contour { side, .. } = params else { return None };
+    let OpParams::Contour { side, stock_to_leave, .. } = params else { return None };
+    // #7434: the stock outline and drawn chains take an undersize wall.
+    if *stock_to_leave < 0.0 && !matches!(src, SrcRef::Stock) && crate::sketch_model::source_profiles(world, src).is_empty() {
+        return Some(NEGATIVE_WALL_ON_PART.into());
+    }
     if *side != Side::Inside || matches!(src, SrcRef::Selection(_))
         || !crate::sketch_model::source_profiles(world, src).is_empty()
     { return None }
-    Some("Side 'Inside' needs picked rings: this source machines the whole model section, whose \
-         hole walls are already cut from inside - switch Side to Auto, or pick the wall's edges".into())
+    Some(INSIDE_ON_WHOLE.into())
+}
+
+const INSIDE_ON_WHOLE: &str = "Side 'Inside' needs picked rings: this source machines the whole model section, whose \
+    hole walls are already cut from inside - switch Side to Auto, or pick the wall's edges";
+
+/// Generation's backstops for a committed file that carries what the
+/// commands refuse at creation: Inside on a whole-model source (the
+/// mirror-gouge law must never reach a path), and #7434's negative wall
+/// stock on a source that reads a part solid.
+pub(super) fn file_backstop(no_sketch: bool, side: Side, src: &SrcRef, stock_to_leave: f64, part_solid: bool) -> Result<(), GenError> {
+    if no_sketch && side == Side::Inside && !matches!(src, SrcRef::Selection(_)) {
+        return Err(GenError::Invalid(INSIDE_ON_WHOLE.into()));
+    }
+    if stock_to_leave < 0.0 && part_solid {
+        return Err(GenError::Invalid(NEGATIVE_WALL_ON_PART.into()));
+    }
+    Ok(())
 }
 
 /// Loaded sided rows must resolve even when the source is an ordinary solid.
@@ -156,13 +181,23 @@ fn ride(
     Ok((run, wall))
 }
 
+/// #5606: does the drawn direction, after the per-chain Reverse, run the
+/// canonical samples in their stored order?
+pub(super) fn drawn_forward(item: &ResolvedSketchChain) -> bool {
+    !(item.authored_reversed ^ item.reverse)
+}
+
 pub(super) fn generate(
     item: &ResolvedSketchChain, params: &ContourParams, climb: bool,
     avoid: Option<&crate::verify::AvoidSpec>, walls: &SidedWalls,
 ) -> Result<Toolpath, GenError> {
     let mut cp = params.clone();
     cp.side = Side::Auto;
-    cp.climb = if item.open_side.is_some() { climb } else { item.eff_climb };
+    // #5606: a sided ride is in climb order already. An unset (centerline)
+    // chain has no material side for climb to name: it rides its drawn
+    // direction, which the per-chain Reverse flips. The walk takes the
+    // canonical samples in order when this flag is set, reversed otherwise.
+    cp.climb = if item.open_side.is_some() { climb } else { drawn_forward(item) };
     if item.open_side.is_some() {
         if cp.tab_count > 0 {
             return Err(GenError::Invalid(format!("{}: tabs are not supported on a sided open sketch chain; clear the tabs", item.label)));
@@ -184,6 +219,10 @@ pub(super) fn generate(
         (false, Some(spec)) => machining2d::contour_along_chain_avoid(&run, &cp, spec),
         (false, None) => machining2d::contour_along_chain(&run, &cp),
     };
+    let path = path.map_err(|error| if item.open_side.is_none() {
+        error.map_msg(|message| message.replace("the endpoint chosen by climb",
+            "its drawn start (its drawn end when reversed)"))
+    } else { error });
     let mut path = path.map_err(|error| {
         // Keep the existing empty-room reason recognizable until the caller
         // decides whether this chain is skipped or the whole job is refused.
@@ -191,6 +230,10 @@ pub(super) fn generate(
             error.map_msg(|message| format!("{}: {message}", item.label))
         } else { error }
     })?;
+    if item.open_side.is_none() {
+        path.notes.push(format!("{}: open centerline cut {}", item.label,
+            if item.reverse { "against its drawn direction (reversed)" } else { "in its drawn direction" }));
+    }
     if let Some(side) = item.open_side {
         machining2d::sided_chain_path_clear(&path, &walls.all, distance, cp.links.approach.entry_top(cp.top_z))
             .map_err(|error| error.map_msg(|message| format!("{}: {message}", item.label)))?;

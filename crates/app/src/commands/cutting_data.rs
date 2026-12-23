@@ -3,7 +3,9 @@
 //! it); `ApplyCuttingData` lands an
 //! operation's feeds-and-speeds suggestion as ONE undo unit - the
 //! feed through `EditOperationParams`, the spindle speed through
-//! `ChangeTool` (the tool's rpm IS the program's spindle word). A
+//! `ChangeTool` (the tool's rpm IS the program's spindle word; #7569:
+//! built with `judged`, no hold - the suggestion reads the operation's
+//! setup machine, so one machine judges the pair). A
 //! turning op (#891) also takes its plunge feed, and its tool the
 //! surface speed and feed per rev the suggestion read. An operation
 //! with its own spindle speed (#5172) takes the suggested rpm as that
@@ -62,7 +64,8 @@ impl SetWorkMaterial {
             // #2015: a setup whose stock states its own material keeps
             // that material's row; the rest take the new document one.
             let material = crate::stock_material::of_setup(world, op.setup.as_deref()).or(next);
-            if let Some(params) = cutting_rows::reseeded_params(&op.params, &tool, material) {
+            let prev_in_force = crate::stock_material::in_force(world, op.setup.as_deref());
+            if let Some(params) = cutting_rows::reseeded_params(&op.params, &tool, prev_in_force, material, next) {
                 ops.push(EditOperationParams::new(world, name, params)?);
             }
         }
@@ -118,9 +121,13 @@ impl ApplyCuttingData {
         let mut params = op.params.clone();
         let mut next = tool.clone();
         let override_rpm = op.spindle_rpm.is_some();
-        let rpm_now = op.spindle_rpm.unwrap_or(tool.rpm);
+        // #8143: the speed the operation runs is its tool's row for the
+        // material in force on its setup; the suggestion lands in that row
+        // (the tool's own speed is the `Unknown` row's).
+        let rpm_now = op.spindle_rpm.unwrap_or_else(|| cutting_rows::rpm_in(world, op.setup.as_deref(), &tool));
         if !override_rpm {
-            next.rpm = s.rpm;
+            // S and F together, in the row that `rpm_in` reads for this setup.
+            next = cutting_rows::with_row_speed(&tool, crate::stock_material::in_force(world, op.setup.as_deref()), s.rpm, Some(s.feed));
         }
         let edit_params = if let Some(plan) = s.turning {
             // #891: a turning op takes the feed AND the plunge at the
@@ -167,7 +174,10 @@ impl ApplyCuttingData {
             (None, Some(r)) => Some(EditOperationParams::with_spindle_rpm(world, name, r)?),
             (None, None) => None,
         };
-        let change = if next == tool { None } else { Some(ChangeTool::new(world, &op.tool, next)?) };
+        // #7569: `judged`, not `new` - the suggestion reads the operation's
+        // setup machine, and a hold here would read the active setup's
+        // maximum. One machine judges the pair the suggestion states.
+        let change = if next == tool { None } else { Some(ChangeTool::judged(world, &op.tool, next, true)?) };
         if edit.is_none() && change.is_none() {
             let u = crate::units::of(world);
             return Err(CommandError::Invalid(format!(

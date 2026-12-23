@@ -6,8 +6,15 @@ use super::drill_prior::PriorCell;
 use super::{GenError, Loop, Point2, Region, Triangle, Z_TOL};
 use crate::cl::Toolpath;
 use crate::stock_sim::Columns;
+mod level_stock;
+pub(super) use level_stock::LevelStock;
+pub use level_stock::AIR_PASS_NOTE;
 #[cfg(test)]
 use crate::stock_sim::Dexel;
+
+// #6549: the stock top of a staged Face, read over its final path.
+mod face_top;
+pub(super) use face_top::{face_seed, settle as settle_face_top};
 
 /// Stored in existing path notes, not a new persisted verifier variant. This is
 /// advisory: the move-level collision laws still decide whether posting is safe.
@@ -106,8 +113,16 @@ pub(super) fn dives_into(
             Some(Ok(None)) => continue,
             _ => m,
         };
+        // #7212: the rapid and plunge laws read the column that holds
+        // each sample of the disc, so a wall or an island whose cells
+        // stand within half a cell diagonal of the disc convicts the
+        // dive. Read the prior over the same reach, never a narrower one.
         let under = prior
-            .and_then(|d| crate::verify::prior_surface(&Columns::of_grid(d), q, tool_r))
+            .and_then(|d| {
+                let cols = Columns::of_grid(d);
+                let reach = tool_r + law_pad(cols.cell());
+                crate::verify::prior_surface(&cols, q, reach)
+            })
             .map_or(raw, |p| p.min(raw));
         if mv.to.z < under - Z_TOL {
             return true;
@@ -116,9 +131,16 @@ pub(super) fn dives_into(
     false
 }
 
+/// #7212: half a cell diagonal of the prior grid - how far past the
+/// tool's disc a column centre can be and still answer for a sample in
+/// the disc. A cell size that no number can read pads by nothing.
+fn law_pad(cell: f64) -> f64 {
+    if cell.is_finite() && cell > 0.0 { cell * std::f64::consts::FRAC_1_SQRT_2 } else { 0.0 }
+}
+
 /// The tool's disc at `q` as a region (32 chords, circumscribed so it
 /// never reads less than the disc).
-fn disc(q: Point2, r: f64) -> Option<Region> {
+pub(super) fn disc(q: Point2, r: f64) -> Option<Region> {
     if !(r.is_finite() && r > 0.0) {
         return None;
     }
@@ -169,7 +191,7 @@ pub(super) fn carried_note(path: &mut Toolpath, top: Option<f64>, material_top: 
 /// The declared stock's highest surface over this region, not the global box
 /// top: a tall feature elsewhere must not warn for a low local patch. Vertical
 /// facets have no projected area; the caps meeting them supply the same height.
-fn raw_top(region: &Region, stock: &[Triangle]) -> Result<Option<f64>, GenError> {
+pub(super) fn raw_top(region: &Region, stock: &[Triangle]) -> Result<Option<f64>, GenError> {
     let mut top: Option<f64> = None;
     for t in stock {
         let (u, v) = (t.b - t.a, t.c - t.a);

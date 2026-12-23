@@ -30,6 +30,21 @@ impl EditOperationParams {
         Self::with_named_entry(world, name, params, false)
     }
 
+    /// #7642: edit parameters and switch the operation's source in one undo step.
+    pub fn with_source(
+        world: &World,
+        name: &str,
+        params: OpParams,
+        src: crate::operation::SrcRef,
+    ) -> Result<Self, CommandError> {
+        let mut cmd = Self::new(world, name, params)?;
+        let setup = cmd.next.setup.as_deref();
+        super::gates::valid_src(world, setup, &src, &cmd.next.params)?;
+        heights_gate(world, setup, &src, &cmd.next.params)?;
+        cmd.next.src = src;
+        Ok(cmd)
+    }
+
     /// #3863: edit door carrying whether the request explicitly named an entry.
     pub fn with_named_entry(
         world: &World,
@@ -166,7 +181,7 @@ impl EditOperationParams {
         chamfer_pick_source_gate(world, &prev.src, &params)?;
         // #1445: a dwell that is not a time from 0 to the bound, or a fine
         // bore with no usable shift, by name.
-        if let Some(why) = params.dwell_refusal().or_else(|| params.fine_bore_refusal()).or_else(|| params.spot_to_refusal()).or_else(|| params.edge_follow_refusal()) {
+        if let Some(why) = params.dwell_refusal().or_else(|| params.fine_bore_refusal()).or_else(|| params.spot_to_refusal()).or_else(|| params.edge_follow_refusal()).or_else(|| params.deep_peck_refusal(crate::units::of(world))).or_else(|| params.deep_peck_machine_refusal(crate::part_in_spindle::work_kind(world, prev.setup.as_deref()))) {
             return Err(CommandError::Invalid(why));
         }
         sinker_gate(world, prev.setup.as_deref(), &params)?;
@@ -181,8 +196,8 @@ impl EditOperationParams {
         super::gates::thread_gate(world, &params, &prev.tool)?;
         crate::operation::plasma_op::torch_gate(world, &params, &prev.tool).map_err(CommandError::Invalid)?;
         crate::operation::waterjet_op::sheet_leads_gate(world, &params, &prev.tool).map_err(CommandError::Invalid)?;
-        // #1489: the rest group's previous tool against the mounted one.
-        super::gates::rest_gate(world, &params, &prev.tool)?;
+        // #1489: the rest group's previous tool, #7434: the wall stock, against the mounted tool.
+        super::gates::rest_and_wall_gate(world, &params, &prev.tool)?;
         // #3631: a Slot width or wall stock edit that leaves the mounted
         // tool wider than the slot, by the #3475 door. Other edits keep
         // an older document editable.
@@ -219,6 +234,11 @@ impl EditOperationParams {
                 Some(&prev.src),
                 &area,
             )?;
+        }
+        if area.has_limit()
+            && let Some(why) = operation::limit_unsupported(params.kind())
+        {
+            return Err(CommandError::Invalid(why));
         }
         if !area.is_sane_for(&params) {
             return Err(CommandError::Invalid(match operation::area_unsupported(params.kind()) {
@@ -307,6 +327,8 @@ impl ChangeOperationKind {
         let prev = model::operation_of(world, &entity)
             .ok_or_else(|| CommandError::Invalid(format!("'{name}' is not an operation")))?;
         let mut params = operation::retype_params(&prev.params, kind);
+        // #7910: a Face made by the retype finishes at the part top too.
+        operation::seed_face_plane(world, prev.setup.as_deref(), &mut params);
         // #3475: a Slot made by the retype holds the op's own tool.
         if let Some(t) = model::find_by_name(world, &prev.tool).and_then(|e| model::tool_of(world, &e)) {
             operation::seed_slot_for_tool(&mut params, t.diameter);

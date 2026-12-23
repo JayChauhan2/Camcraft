@@ -56,9 +56,9 @@ fn record(finds: Vec<FoundThread>) -> Arc<ThreadRecord> {
 }
 
 fn land(world: &World, history: &mut History, rec: Option<Arc<ThreadRecord>>) {
-    let mut cmd = ImportModel::from_mesh("part", mesh());
-    cmd.step_source = Some("ISO-10303-21;".to_owned());
-    cmd.threads = rec;
+    let cmd = ImportModel::from_mesh("part", mesh())
+        .with_step_source(Some("ISO-10303-21;".to_owned()))
+        .with_threads(rec);
     history.execute(world, cmd);
 }
 
@@ -90,8 +90,7 @@ fn an_import_lands_the_record_current_and_a_model_without_step_text_is_not_step(
     assert!(rec.threads[0].cause.is_empty());
 
     // STEP text and no record: threads not checked.
-    let mut cmd = ImportModel::from_mesh("bare", mesh());
-    cmd.step_source = Some("ISO-10303-21;".to_owned());
+    let cmd = ImportModel::from_mesh("bare", mesh()).with_step_source(Some("ISO-10303-21;".to_owned()));
     h.execute(&world, cmd);
     assert_eq!(seen(&world, "bare").0, "missing");
     // No STEP text: nothing to scan.
@@ -360,3 +359,6 @@ fn a_record_that_is_not_valid_is_dropped_at_load_and_the_model_reads_as_not_chec
     assert!(l["reason"].as_str().is_some_and(|r| r.starts_with("threads not checked")), "{l}");
     assert_eq!(l["threads"], json!([]), "{l}");
 }
+
+#[path = "detect_threads.rs"]
+mod detect_threads; // #6374 S4: detect_threads and the not-checked word

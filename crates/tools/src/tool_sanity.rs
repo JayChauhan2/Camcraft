@@ -32,7 +32,7 @@ impl Tool {
     /// and geometrically consistent for its kind.
     #[must_use]
     pub fn why_not_sane(&self) -> Option<String> {
-        self.sanity_refusal(false, false)
+        self.sanity_refusal(false, false).or_else(|| self.indexable_diameter_refusal())
     }
 
     /// Project load may hold a dovetail that passes this check and fails
@@ -40,6 +40,8 @@ impl Tool {
     /// #7153: it also holds a thread mill whose pitch is not set (a
     /// controller table without a pitch column landed it so); the
     /// operation that uses the mill asks for the pitch.
+    /// #8054: it also holds a diameter outside the range of the tool's
+    /// indexable body ([`Self::indexable_diameter_refusal`]).
     #[must_use]
     pub fn why_not_sane_for_project_load(&self) -> Option<String> {
         let pitch_unset = matches!(self.kind, ToolKind::ThreadMill | ToolKind::ThreadMillSingle) && self.pitch == 0.0;
@@ -127,6 +129,11 @@ impl Tool {
         }
         if let Some(z) = self.flutes.filter(|z| !(1..=32).contains(z)) {
             return Some(format!("flute count {z} is outside 1..32"));
+        }
+        // #6137: a stated maximum chip load is a finite number over zero;
+        // an unusable one is refused at save, never read as "no limit".
+        if let Some(fz) = self.max_chip_load.filter(|fz| !(fz.is_finite() && *fz > 0.0)) {
+            return Some(format!("maximum chip load {fz} mm per tooth must be a finite number over 0"));
         }
         if let Some(q) = self.orientation.filter(|q| !crate::orientation::is_valid(*q)) {
             return Some(format!("lathe orientation code {q} is outside 1..9"));

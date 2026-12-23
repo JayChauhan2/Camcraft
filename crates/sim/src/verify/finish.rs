@@ -1,6 +1,6 @@
 //! Laws (f) and (f2), the finish-envelope verdict and posed contact.
-//! Ball-rolling paths use `stock_sim::envelope_scan`. Upright, straight
-//! flat and bull-nose cuts use the solid sweep for gouge; a Waterline of
+//! Ball-rolling paths use `stock_sim::envelope_scan`. Straight (upright
+//! or leaning, #7520; rotary too, #7523) flat and bull-nose cuts use the solid sweep for gouge; a Waterline of
 //! them at a stated stepdown has its rest measured (`shaped_rest`,
 //! #1531), any other leaves rest unjudged.
 
@@ -9,10 +9,27 @@ use super::midpose;
 use super::probe::{Cutter, Frame};
 use super::solid_index::SolidIndex;
 use super::types::{Mode, VerifyContext, Warning};
-use super::warning::EnvelopeUnjudgedWhy;
+use super::warning::{EnvelopeOver, EnvelopeUnjudgedWhy};
 use super::upright::is_upright;
 
 use crate::cl::{MoveKind, Toolpath};
+
+/// Runs only the finish-envelope law (f) against `cx` (#7262: used for
+/// live pattern-copy verification in setup coordinates).
+#[must_use]
+pub fn verify_finish_envelope(path: &Toolpath, cx: &VerifyContext) -> Vec<Warning> {
+    let mut warns = Vec::new();
+    finish_envelope(path, cx, cx.gouge_tol, &mut warns);
+    warns
+}
+
+/// #7409: the allowance law (f) grows the part by on a rotary ball
+/// program, None where it judges the bare part. The scan branch below
+/// and the generator's verdict note read this one predicate.
+#[must_use]
+pub fn rotary_ball_leave(cx: &VerifyContext) -> Option<f64> {
+    (cx.mode == Mode::Rotary && cx.ball_leave > 0.0 && cx.model.is_some() && cx.finish_tol.is_some()).then_some(cx.ball_leave)
+}
 
 /// (f) Finish envelope - the measured verdict that replaces law (b)
 /// for ball-rolling paths (`stock_sim::envelope_scan`): `gouge` is
@@ -68,8 +85,10 @@ pub(super) fn finish_envelope(
             .iter()
             .position(|m| m.kind != MoveKind::Rapid)
             .unwrap_or(0);
-        if cx.mode == Mode::Envelope
-            && !nose_centers
+        // #7523: the radial law of the rotary kinds measures a ball; a
+        // flat or bull-nose cutter there is swept on its real shape below
+        // (#7520's posed sweep), its rest unjudged - never read as a ball.
+        if !nose_centers
             && let Some(cutter) = cx.cutter.filter(|c| {
                 // #1531: a flat end mill (corner 0) too. Turning tools
                 // never reach here: they state a nose, and their kinds
@@ -81,7 +100,10 @@ pub(super) fn finish_envelope(
                 // #1531: a gouge-free Waterline at a stated stepdown has
                 // its rest measured; any other path leaves it unjudged.
                 Ok(gouge) => match (gouge, cx.level_stepdown.zip(cx.finish_tol)) {
-                    (None, Some((s, tol))) => warns.extend(super::shaped_rest::judge(path, cx, cutter, tol, s, first_cut)),
+                    // #7520: the rest of a leaning path is not measured by the
+                    // upright level law; it stays unjudged and held (a rotary
+                    // path too, #7523: the level law is a Waterline's).
+                    (None, Some((s, tol))) if cx.mode == Mode::Envelope && !path.moves.iter().any(|m| m.axis.as_ref().is_some_and(|a| !is_upright(a))) => warns.extend(super::shaped_rest::judge(path, cx, cutter, tol, s, first_cut)),
                     (gouge, _) => {
                         warns.extend(gouge.map(|at| Warning::Gouge { at }));
                         warns.push(Warning::RestUnjudged { at: first_cut, cells: 0, claims: 0 });
@@ -93,14 +115,28 @@ pub(super) fn finish_envelope(
             }
             return;
         }
+        // #7520: any other non-ball cutter (a cone, an undercut) is not
+        // measured by the rotary radial law: said by name, post held.
+        if cx.mode == Mode::Rotary && !nose_centers && cx.cutter.is_some_and(|c| c.corner_r < c.radius) {
+            warns.push(Warning::EnvelopeUnjudged { at: first_cut, why: EnvelopeUnjudgedWhy::Unjudgeable });
+            return;
+        }
         let verdict = match cx.model.zip(cx.finish_tol) {
             Some((facets, tol)) => match if nose_centers {
                 // #1408: the work turns under the nose - the hidden
                 // half reads the spindle the caller fitted, if any,
                 // and lets a rough's own leave stand.
                 crate::stock_sim::envelope_scan_turned(facets, &path.moves, r, tol, (cx.lathe_axis, cx.stock_to_leave))
+            } else if let Some(leave) = rotary_ball_leave(cx) {
+                // #7409: a rotary ball program that keeps an allowance
+                // answers to the part grown by it (`scan_leave`).
+                crate::stock_sim::envelope_scan_leave(facets, cx.stock_model, &path.moves, r, leave, tol)
+            } else if let Some(reach) = cx.cutter.filter(|_| cx.mode == Mode::Envelope).and_then(|c| super::upright_reach::reach(&c, r)) {
+                // A plain ball: what hides under the part's own roof beyond
+                // its upright reach is not this pass's rest (`scan_reach`).
+                crate::stock_sim::envelope_scan_upright_scope(facets, cx.stock_model, cx.finish_scope, &path.moves, r, tol, reach)
             } else {
-                crate::stock_sim::envelope_scan_with_stock(facets, cx.stock_model, &path.moves, r, tol)
+                crate::stock_sim::envelope_scan_with_stock_scope(facets, cx.stock_model, cx.finish_scope, &path.moves, r, tol)
             } {
                 Ok(rep) => {
                     // The hidden half unjudged (M13.1): said by name,
@@ -140,6 +176,16 @@ pub(super) fn finish_envelope(
                             gate_mm: sampled_gate,
                         });
                     }
+                    // Material no upright pose of the ball can touch: named
+                    // where it stands, its own advisory kind, never rest.
+                    if rep.beyond_reach_mm > sampled_gate {
+                        warns.push(Warning::BeyondReach {
+                            at: nearest(rep.beyond_reach_at),
+                            mm: rep.beyond_reach_mm.clamp(0.0, 1e9),
+                            x: rep.beyond_reach_at.x,
+                            y: rep.beyond_reach_at.y,
+                        });
+                    }
                     // #864: the gouge half answers to the tolerance
                     // less a coarse model's excess chord error (its true
                     // convex surface stands that far outside the facets
@@ -149,11 +195,27 @@ pub(super) fn finish_envelope(
                     // ball centres, so no lattice term stands in its gate
                     // - a wide part must not buy a deeper gouge.
                     let gouge_gate = cx.tightened(tol) + 1e-9;
-                    if rep.gouge_mm > gouge_gate || rep.rest_mm > sampled_gate {
+                    let gouge_over = rep.gouge_mm > gouge_gate;
+                    if gouge_over || rep.rest_mm > sampled_gate {
+                        // #7088: the half over its gate leads the text. With
+                        // the gouge inside its gate (<= tol <= sampled_gate
+                        // < rest) the rest is the larger reading, so `rep.at`
+                        // is the rest point - named as such, not as a move.
+                        // A turned scan's X/Y lie across the spindle and drop
+                        // the Z station, so a lathe cannot find that point: it
+                        // keeps the text that names the move.
+                        let over = if gouge_over {
+                            Some(EnvelopeOver::Gouge)
+                        } else if nose_centers {
+                            None
+                        } else {
+                            Some(EnvelopeOver::Rest { x: rep.at.x, y: rep.at.y })
+                        };
                         Some(Warning::Envelope {
                             at: nearest(rep.at),
                             gouge_mm: rep.gouge_mm.clamp(0.0, 1e9),
                             rest_mm: rep.rest_mm.clamp(0.0, 1e9),
+                            over,
                         })
                     } else {
                         None
@@ -217,10 +279,17 @@ fn bullnose_gouge(
         if m.kind == MoveKind::Rapid {
             continue;
         }
-        if m.arc.is_some() || !m.from.is_finite() || !m.to.is_finite()
-            || !from.as_ref().is_none_or(is_upright) || !to.as_ref().is_none_or(is_upright)
-        {
+        if m.arc.is_some() || !m.from.is_finite() || !m.to.is_finite() {
             return Err((at, EnvelopeUnjudgedWhy::Unjudgeable));
+        }
+        // #7520: a leaning pose is swept on the real cutter too - the rim
+        // and the corner of a tilted flat tool - or it is not judged.
+        if !from.as_ref().is_none_or(is_upright) || !to.as_ref().is_none_or(is_upright) {
+            match super::posed_gouge::leaning_hits(&mut model, m, from, to, &atoms, allow) {
+                Ok(true) => return Ok(Some(at)),
+                Ok(false) => continue,
+                Err(why) => return Err((at, why)),
+            }
         }
         let frame = Frame::new(m.from, None);
         if model.hits(&frame, frame.local(m.to), &atoms, allow, 0.0, &[], &[], false, &[]) {

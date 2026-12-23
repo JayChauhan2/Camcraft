@@ -6,6 +6,10 @@ use crate::machining2d::FaceHoles;
 #[path = "tilt_dto.rs"]
 mod tilt_dto;
 pub use tilt_dto::TiltDto;
+// #3482: the drill cycle record and its two conversions (the 400-line law).
+#[path = "cycle_dto.rs"]
+mod cycle_dto;
+pub use cycle_dto::CycleChoiceDto;
 
 /// #1864: per-chain side and direction override row inside `ParamsDto::Contour`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -67,6 +71,11 @@ pub enum ParamsDto {
         top_z: Option<HeightDto>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         stepdown: Option<f64>,
+        /// #2832 equal-steps ladder: absent (and written only when ON)
+        /// is the remainder ladder every earlier file held - no version
+        /// step, the same pure default as `blend_turns`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        equal_steps: bool,
         /// M11.1 A turning-point blends: absent (and written only when
         /// ON) is the sharp serpentine every earlier file held - no
         /// version step, the same pure default as `tilt`.
@@ -355,6 +364,11 @@ pub enum ParamsDto {
         top_z: HeightDto,
         bottom_z: HeightDto,
         stepdown: f64,
+        /// #2832 equal-steps ladder: absent (and written only when ON)
+        /// is the remainder ladder every earlier file held - no version
+        /// step, the same pure default as `blend_turns`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        equal_steps: bool,
         feed: f64,
         plunge_feed: f64,
         climb: bool,
@@ -507,6 +521,11 @@ pub enum ParamsDto {
         top_z: HeightDto,
         bottom_z: HeightDto,
         stepdown: f64,
+        /// #2832 equal-steps ladder: absent (and written only when ON)
+        /// is the remainder ladder every earlier file held - no version
+        /// step, the same pure default as `blend_turns`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        equal_steps: bool,
         feed: f64,
         plunge_feed: f64,
         climb: bool,
@@ -550,13 +569,13 @@ pub enum ParamsDto {
         /// older file - is the kind's own default; written only when stated.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         break_through: Option<f64>,
-        /// #2441 (v68): whether `break_through` measures from the full
-        /// cutting diameter (`"full_diameter"`, new default) or the drill
-        /// point tip (`"tip"`, pre-v68 files with the key absent).
+        /// #2441 (v68): `break_through` measures from the full diameter (`"full_diameter"`, new default) or the tip (`"tip"`, key absent before v68).
         #[serde(default)]
         break_through_from: Option<BreakThroughFromDto>,
         #[serde(default, skip_serializing_if = "PathPicksDto::is_empty")]
         picks: PathPicksDto,
+        /// #4095 (v108): the deep-hole pecking group; absent is off, and the file keeps its version.
+        #[serde(default, skip_serializing_if = "Option::is_none")] deep_peck: Option<super::deep_peck_dto::DeepPeckDto>,
     },
     /// Declared at v11 with the 3-D pocket. No footprint on the wire:
     /// a 3-D op's machine area is the model's silhouette at generation
@@ -727,6 +746,11 @@ pub enum ParamsDto {
         /// `auto`, the order every earlier file cut - no version step.
         #[serde(default, skip_serializing_if = "PassStartDto::is_auto")]
         pass_start: PassStartDto,
+        /// The holder tilt's widest lean, degrees: absent keeps the tool
+        /// on the setup's axis, what every older file cut - no version
+        /// step. Absent spells None exactly like `stepover`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        holder_tilt: Option<f64>,
         #[serde(default, skip_serializing_if = "PathPicksDto::is_empty")]
         picks: PathPicksDto,
         /// #5591 the boundary pass and its feed: absent is off and the
@@ -1001,6 +1025,20 @@ pub enum ParamsDto {
         stated_axis: Option<[f64; 3]>,
         #[serde(default, skip_serializing_if = "PathPicksDto::is_empty")]
         picks: PathPicksDto,
+        /// #7409, additive (no version step-up, the GapLink law): the
+        /// radial stock to leave, mm. Absent (every older file) is 0 - the
+        /// program on the part. Written only when it is not 0.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stock_to_leave: Option<f64>,
+        /// #7472, additive (no version step-up, the GapLink law; Rotary
+        /// Flow's keys of #7470): the radial stepdown, mm. Absent (every
+        /// older file) is one level at full depth. Written only when set.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stepdown: Option<f64>,
+        /// #7472, additive: the cap on the stepdown's levels. Absent is
+        /// no cap. Written only when it is set.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_passes: Option<u32>,
     },
     /// Declared at v27 with the wrap ladder (M5.1 stage E2). The
     /// pocket's shape, read the wrap's way - and deliberately no
@@ -1304,6 +1342,10 @@ pub enum ParamsDto {
         /// load as the right-hand thread they modeled.
         #[serde(default)]
         hand: ThreadHandDto,
+        /// #5564: selected library thread (ISO metric / ASME B1.1);
+        /// absent (and omitted when `None`) for manual entry.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread_spec: Option<ThreadSpecDto>,
         #[serde(default, skip_serializing_if = "PathPicksDto::is_empty")]
         picks: PathPicksDto,
     },
@@ -1459,6 +1501,11 @@ pub enum ParamsDto {
         /// older file - is the kind's own default; written only when stated.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         break_through: Option<f64>,
+        /// Additive (no version step): the wire thread insert the holes
+        /// are prepared for. Absent - every older file - declares none;
+        /// written only when declared.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        insert: Option<ThreadInsertDto>,
         #[serde(default, skip_serializing_if = "PathPicksDto::is_empty")]
         picks: PathPicksDto,
     },
@@ -1512,6 +1559,12 @@ pub enum ParamsDto {
         lead_deg: f64,
         lag_deg: f64,
         max_tilt_deg: f64,
+        /// #6762 part 1b, additive (no version step-up, the GapLink
+        /// law): the tangential lead, `{"tangential": {"radius": r}}`.
+        /// Absent (every older file) is off - the radial plunge and
+        /// lift. Written only when a lead is on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pass_lead: Option<RotaryLeadDto>,
         /// #2772 parts 1-2 (v79): the op's own stated rotation axis -
         /// see `RotaryContour`'s `stated_axis`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1528,6 +1581,20 @@ pub enum ParamsDto {
         /// it is not 0.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lateral_shift: Option<f64>,
+        /// #7409, additive (no version step-up, the GapLink law): the
+        /// radial stock to leave, mm. Absent (every older file) is 0 - the
+        /// program on the part. Written only when it is not 0.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stock_to_leave: Option<f64>,
+        /// #7470, additive (no version step-up, the GapLink law): the
+        /// radial stepdown, mm. Absent (every older file) is one level
+        /// at full depth. Written only when it is set.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stepdown: Option<f64>,
+        /// #7470, additive: the cap on the stepdown's levels. Absent is
+        /// no cap. Written only when it is set.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_passes: Option<u32>,
     },
     /// The laser profile (#4081): additive - no older file names it.
     LaserProfile(LaserDto),
@@ -1642,75 +1709,17 @@ impl From<crate::finishing3d::FinishPattern> for FinishPatternDto {
     }
 }
 
-/// The file mirror of `finishing3d::GapLink`; `default` is `jump`,
-/// the hop every pre-gap-link file ran. `straight` is a new word in
-/// an existing grammar - older files never carried it and still read
-/// unchanged, so no version step-up.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum GapLinkDto {
-    #[default]
-    Jump,
-    Straight,
-}
+// #7472: the Rotary Flow link-style record lives in its own file (the
+// 400-line law).
+#[path = "rotary_link_style_dto.rs"]
+mod rotary_link_style_dto;
+pub use rotary_link_style_dto::RotaryLinkStyleDto;
 
-/// The file mirror of the Rotary Flow link style (#5084); `default`
-/// is `lift`, the hop every pre-spiral file ran. `spiral` and
-/// `spiral_lap` are new words in an existing grammar - older files
-/// never carried them and still read unchanged, so no version step-up.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum RotaryLinkStyleDto {
-    #[default]
-    Lift,
-    Spiral,
-    /// The #5084 lap+link ramp kept selectable (#5584).
-    SpiralLap,
-}
-
-impl RotaryLinkStyleDto {
-    fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
-impl From<RotaryLinkStyleDto> for crate::multiaxis::RotaryLinkStyle {
-    fn from(v: RotaryLinkStyleDto) -> Self {
-        match v {
-            RotaryLinkStyleDto::Lift => crate::multiaxis::RotaryLinkStyle::Lift,
-            RotaryLinkStyleDto::Spiral => crate::multiaxis::RotaryLinkStyle::Spiral,
-            RotaryLinkStyleDto::SpiralLap => crate::multiaxis::RotaryLinkStyle::SpiralLap,
-        }
-    }
-}
-
-impl From<crate::multiaxis::RotaryLinkStyle> for RotaryLinkStyleDto {
-    fn from(v: crate::multiaxis::RotaryLinkStyle) -> Self {
-        match v {
-            crate::multiaxis::RotaryLinkStyle::Lift => RotaryLinkStyleDto::Lift,
-            crate::multiaxis::RotaryLinkStyle::Spiral => RotaryLinkStyleDto::Spiral,
-            crate::multiaxis::RotaryLinkStyle::SpiralLap => RotaryLinkStyleDto::SpiralLap,
-        }
-    }
-}
-
-impl From<GapLinkDto> for crate::finishing3d::GapLink {
-    fn from(v: GapLinkDto) -> Self {
-        match v {
-            GapLinkDto::Jump => crate::finishing3d::GapLink::Jump,
-            GapLinkDto::Straight => crate::finishing3d::GapLink::Straight,
-        }
-    }
-}
-
-impl From<crate::finishing3d::GapLink> for GapLinkDto {
-    fn from(v: crate::finishing3d::GapLink) -> Self {
-        match v {
-            crate::finishing3d::GapLink::Jump => GapLinkDto::Jump,
-            crate::finishing3d::GapLink::Straight => GapLinkDto::Straight,
-        }
-    }
-}
+// #6762 part 1b: the gap-link record lives in its own file (the
+// 400-line law).
+#[path = "gap_link_dto.rs"]
+mod gap_link_dto;
+pub use gap_link_dto::GapLinkDto;
 
 /// The file's adaptive words to the in-memory load (M11.4 B): the new
 /// key wins, else the legacy degree word converted exactly (its old door
@@ -1926,35 +1935,6 @@ impl CrossHoleDto {
             through: self.through,
         }
     }
-}
-
-/// Which canned cycle a drill op runs; the file mirror of
-/// `drilling::CycleChoice`. `Auto` resolves at generate time (tool kind
-/// first, then the depth-vs-diameter law), so the file stores only the
-/// user's ask, like `StrategyDto::Auto` and `SideDto::Auto`.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum CycleChoiceDto {
-    #[default]
-    Auto,
-    Spot,
-    Drill,
-    Peck,
-    /// #2443: full-retract pecking (G83). Older files never carry it.
-    Deep,
-    Tap,
-
-    Bore,
-    BackBore,
-    FloatingTap,
-    /// #1445: feed in, feed out (G85). Older files never carry it.
-    Ream,
-    /// #1445: fine boring (G76) with its required shift, mm along X and Y
-    /// of the hole list: `{"fine_bore": {"shift_x": 0.3, "shift_y": 0.0}}`.
-    /// There is no default shift. Older files never carry it.
-    FineBore { shift_x: f64, shift_y: f64 },
-    /// #897: spot to a mouth diameter, mm: `{"spot_to": {"mouth": 6.0}}`. Older files never carry it.
-    SpotTo { mouth: f64 },
 }
 
 /// The reference part of a stored height. Serialized as a plain string;

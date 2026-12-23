@@ -86,6 +86,9 @@ fn rotary_parallel(clearance: f64) -> OpParams {
         max_tilt_deg: 60.0,
         stated_axis: None,
         picks: Default::default(),
+        stock_to_leave: 0.0,
+        stepdown: None,
+        max_passes: None,
     }
 }
 
@@ -215,7 +218,7 @@ fn a_cross_drill_on_a_mill_is_refused_before_any_traverse() {
         plunge_feed: 80.0,
         holes: vec![],
         cross: vec![hole()],
-        picks: Default::default(),
+        picks: Default::default(), deep_peck: None,
     };
     h.execute(&world, CreateOperation::new(&world, "OP", "DR-0400", SrcRef::Entity("B".into()), p).expect("create"));
     let err = GenerateOperation::new(&world, "OP").err().map(|e| format!("{e:?}")).unwrap_or_default();

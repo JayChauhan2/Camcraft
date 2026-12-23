@@ -31,8 +31,8 @@ or machine configuration. Check its travel, tools and clearance before use.
 | grblHAL | `grblhal.cps` | grblHAL | `grblhal-3axis.mch`, `grblhal-4axis.mch`, `sienci-altmill-2x4.mch`, `sienci-altmill-4x4.mch`, `sienci-altmill-4x8.mch` |
 | TinyG | `tinyg.cps` | Synthetos TinyG | `tinyg-3axis.mch` |
 | LinuxCNC | `linuxcnc.cps` | LinuxCNC RS274NGC | `linuxcnc-3axis.mch`, `linuxcnc-4axis.mch` |
-| Grbl 1.1 | `grbl.cps` | Grbl 1.1 | `grbl-3axis.mch` |
-| FluidNC | `fluidnc.cps` | FluidNC; not verified on a machine | `fluidnc-3040.mch` (typical 3040 router values; confirm them for your machine) |
+| Grbl 1.1 | `grbl.cps` | Grbl 1.1 | `grbl-3axis.mch`, `grbl-4axis.mch` (needs a Grbl build with an A axis; not verified on a machine) |
+| FluidNC | `fluidnc.cps` | FluidNC; not verified on a machine | `fluidnc-3040.mch` (typical 3040 router values; confirm them for your machine), `fluidnc-4axis.mch` (an A axis; an example to fill in) |
 | Grbl 1.1 Laser | `grbl-laser.cps` | Grbl 1.1 laser mode; not verified on a control | `grbl-laser.mch` |
 | Doosan DNM | `doosan-dnm.cps` | Fanuc 0i/31i-M on Doosan DNM | `doosan-dnm-3axis.mch`, `doosan-dnm.mch` |
 | Makera Carvera | `carvera.cps` | Makera Carvera | `makera-carvera.mch`, `makera-carvera-air.mch`, `makera-z1.mch`, `makera-z1-pro.mch` |
@@ -51,6 +51,7 @@ or machine configuration. Check its travel, tools and clearance before use.
 | Sodick Wire EDM (LN2W) | `sodick-ln2w.cps` | Sodick LN2W (AQ400L / AQ600L), vertical 2-axis work; millimetres only | `sodick-aq600l.mch` (its default post); replace example technology values |
 | Agie Wire EDM (AgieVision) | `agie-native.cps` | AgieVision ISO, SBR and SBL job files for the AGIECUT Classic 2S | `agiecut-classic-2s.mch` template; select the post manually |
 | G-EDM Wire EDM | `g-edm.cps` | G-EDM G-RBLv3, 2-axis wire | None dedicated |
+| Brother HS Wire EDM | `brother-hs-wire.cps` | Brother HS series (written for the HS-70A), vertical 2-axis work; not verified on a control | `brother-hs70a.mch` (its default post); enter the travels and replace the example conditions |
 | Sinker EDM (ISO) | `sinker-iso.cps` | Generic ISO-style sinker; EDM words from machine codes | `sinker-edm.mch` template; fill its EDM code templates |
 | Load by file | `waterjet-iso.cps` | Generic ISO abrasive waterjet | None dedicated; not a built-in picker entry, and CamCraft refuses waterjet posting |
 
@@ -59,8 +60,7 @@ control-specific post. The `ooznest-workbee-1000x1500.mch` file describes
 an Estlcam machine, but CamCraft supplies no Estlcam post. A machine file
 alone does not establish that a compatible post exists.
 
-A post is a `.cps` script, so you can load your own with
-**Load post (.cps)**.
+A post is a `.cps` script, so you can load your own with **Load post (.cps)**.
 
 **Agie Wire EDM job:** choose **One program** and write to a new job
 directory. The job includes nominal ISO geometry, a resource manifest and
@@ -69,8 +69,7 @@ a setup script with zero erosion steps. See
 for supported cuts, separation settings and the checks to make on the
 control.
 
-To write or debug a script, see the
-[Post-processor API](@/guide/reference/post-processors.md).
+To write or debug a script, see the [Post-processor API](@/guide/reference/post-processors.md).
 
 The Post dialog opens where this document last posted, or beside the saved
 project with the project's name and the `.nc` extension. It is a window
@@ -78,6 +77,8 @@ with a title bar, a close button and a footer with **Post…**, **Cancel**
 and **Apply**. When the post cannot run, the reason stands at the left of
 that footer. Enter belongs to the text fields and never presses **Post…**
 or **Apply**; Esc and the close button act as **Cancel**.
+
+The post runs its checks in the background: a card at the bottom of the view shows the file name, the time and **Cancel post**. Nothing is written until all checks have passed. **Cancel post** writes nothing, and a file from an earlier post stays. If you change the document while the post runs, nothing is written: press **Post…** again. A second post stops the first one and waits until it has ended.
 
 The scope label at the top right of the Post dialog names the selected
 post and, when applicable, its setup. **Hover** over that label to see
@@ -255,12 +256,50 @@ path in the label. Check this path when two scripts have similar names.
   without a starting angle or without X Y Z, and a simultaneous (wrapped) A
   move are refused by name. The three-axis grblHAL machine refuses a tilted
   move by name.
+- **Grbl 1.1 indexed A:** stock Grbl 1.1 has three axes. For a Grbl build
+  with an A axis, `grbl-4axis.mch` states one A table about +X. The post
+  writes A only for the machine model "Grbl 4-axis", so keep that name when
+  you change the file. The post
+  lifts to the machine's Z, writes `G0 A` alone on its line, traverses X Y,
+  and cuts the tilted operation in G94. An upright operation writes `G0 A0`
+  the same way. A rotary operation (Rotary Guided, Rotary Parallel) that turns
+  A between its cuts gets the same lift and `G0 A` for each turn. A cut that
+  turns A is written in inverse-time feed: `G93`, with an F on every `G1`,
+  then `G94` again. Its F gives the tool tip the operation's feed on the part.
+  A move that would run X, Y, Z or A over its `max_normal_speed` is refused,
+  and the message names the feed that this move permits. A does not roll over:
+  a cut that goes on past 180 degrees needs an A travel that the machine really
+  has. An arc while A turns, a drill cycle in a rotary operation, a move of it
+  with no A angle while A is not at 0, a B or C tilt, an angle past the stated
+  A travel, a drill cycle or an arc on a turned side, a setup
+  that turns the part, and a machine with no safe Z are refused by name. The
+  program ends with A at the angle of its last operation; the next program
+  states its own A first. Every other machine file refuses a tilted move, as
+  before. This output is not verified on a machine: run an air cut first.
+- **FluidNC A axis:** the FluidNC post writes the same A output, with the
+  same refusals, for the machine model "FluidNC 4-axis" only
+  (`fluidnc-4axis.mch`; keep that name when you change the file). The `a:`
+  axis of your FluidNC configuration must state its steps per degree. State
+  the `max_rate_mm_per_min` of each axis as its `max_normal_speed` in the
+  machine file. The post checks the programmed A against the A travel of the
+  machine file. It cannot see the A work offset, so the check assumes an
+  offset of 0. With any other A offset, set `soft_limits: true` and the real
+  `max_travel_mm` for the `a:` axis: FluidNC does not check the travel by
+  default. Keep `idle_ms` at 255, so that the table also holds its angle at a
+  stop. Home the machine before each program. A does not roll over, so an
+  index across the +/-180 seam turns the long way, close to a full turn, at the
+  safe Z: the part and the fixture must clear that whole swing there. This
+  output is not verified on a machine: run an air cut first.
 - **Tormach indexed A:** after an index, a section that does not state its
   first A angle is refused, unless the section declares fixed vertical
   milling.
 - **Haas work offsets:** offsets 7 to 105 are written as `G154 P1` to
-  `G154 P99`, on a line of their own. A probe result that is measured in a
-  G154 offset is refused until the variables of that offset are built.
+  `G154 P99`, on a line of their own. In a setup at a G154 offset, a probe
+  that reports and stops (measure only) posts. A probe that sets a work
+  offset is refused by name: it can write only G54 to G59, so it would move
+  one of those (perhaps another fixture's zero) and leave the G154 offset
+  uncorrected. Set the probe to report and stop, or use a setup in G54 to
+  G59.
 - **Haas feeds:** a stated feed that rounds to zero in the output unit, is
   not positive or is not finite is refused by name, and the post writes no
   `F0`. Later moves and checks of that program are not written.
@@ -396,11 +435,14 @@ program gets longer. The change is one undo step.
 
 For a setup-change stop, Haas, Mazak, Doosan DNM, Sinumerik, Heidenhain,
 grblHAL and TinyG lift Z and name the next setup before the M0 or M1.
-Ordinary operation stops keep their existing behavior. Heidenhain uses
-the section's work clearance and refuses missing or unsafe clearance;
-it preserves a tip already above that height. Sinumerik refuses a missing
-machine retract. This does not establish a safe home position for every
-machine: inspect the retract and the setup before running it.
+Ordinary operation stops keep their existing behavior. Heidenhain uses the
+section's work clearance and refuses missing or unsafe clearance; it
+preserves a tip already above that height. Carvera refuses setup-change
+stops because stock Makera firmware implements neither M0 nor M1 as a stop:
+choose **One file per setup** or **Run straight on** under **Between
+setups**. Sinumerik refuses a missing machine retract. This does not
+establish a safe home position for every machine: inspect the retract and
+the setup before running it.
 
 ### Heidenhain DIN/ISO and Klartext
 

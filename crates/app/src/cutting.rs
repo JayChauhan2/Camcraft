@@ -8,7 +8,8 @@
 //! load - into them. Specced from ROADMAP M13.2.
 //!
 //! The honesty law is the unstated-limit law's: an estimate is claimed
-//! only where every input is STATED - the document's material, the
+//! only where every input is STATED - the material in force (the setup
+//! stock's, else the document's: `stock_material::in_force`), the
 //! tool's flute count, and an engagement the operation's numbers fix.
 //! Where any is missing, nothing is claimed (and nothing is suggested);
 //! a guess dressed as an estimate would be the silent wrong answer.
@@ -83,7 +84,7 @@ pub fn engagement(p: &OpParams, d: f64) -> Option<(f64, f64)> {
         | OpParams::TrochoidalSlot { stepdown, .. }
         | OpParams::Pocket3D { stepdown, .. }
         | OpParams::MultiAxisRough { stepdown, .. } => Some((*stepdown, d)),
-        OpParams::Face { stepdown: Some(ap), top_z: Some(_), stepover, .. } => {
+        OpParams::Face { stepdown: Some(ap), stepover, .. } => {
             Some((*ap, stepover.min(d)))
         }
         _ => None,
@@ -112,22 +113,9 @@ pub fn power_of(p: &OpParams, tool: &Tool, m: WorkMaterial) -> Option<Power> {
 /// operation overriding `Tool::rpm` judges power at its actual speed.
 #[must_use]
 pub fn power_of_rpm(p: &OpParams, tool: &Tool, m: WorkMaterial, rpm: f64) -> Option<Power> {
-    if !tabulated(tool.kind) || tool.kind == ToolKind::Taper {
-        return None;
-    }
-    if !(tool.diameter.is_finite() && tool.diameter > 0.0 && rpm.is_finite() && rpm > 0.0) {
-        return None;
-    }
-    let z = tool.flutes?;
-    let (ap, ae) = engagement(p, tool.diameter)?;
-    let ap = ap.min(tool.flute_len);
-    let vf = feed_of(p)?;
-    let fz = vf / (rpm * f64::from(z));
-    let hm = cutting::mean_chip(fz, ae / tool.diameter)?;
-    let kc = cutting::kc(m.row(), hm);
-    let mrr = ae * ap * vf;
-    let kw = cutting::power_kw(ae, ap, vf, kc);
-    kw.is_finite().then_some(Power { kw, mrr, kc })
+    // #7211: one copy of the arithmetic, with a depth cap the machine
+    // gate reads from the stock ahead (`crate::cutting_bite`).
+    crate::cutting_bite::power_capped(p, tool, m, rpm, f64::INFINITY)
 }
 
 /// Cutting-data notes for an operation's spindle speed override (#5172):
@@ -236,7 +224,9 @@ pub fn suggest(world: &World, name: &str) -> Result<Suggestion, String> {
             tool.kind
         ));
     }
-    let material = material_of(world).ok_or("no workpiece material is stated - pick one first")?;
+    // #8143: the material in force on the operation's setup - its stock's, else the document's.
+    let material = crate::stock_material::in_force(world, op.setup.as_deref())
+        .ok_or("no workpiece material is stated - state it on the Stock page or the document")?;
     if crate::cutting_turn::css_op(&op.params) {
         return crate::cutting_turn::suggest(world, &op, &tool, material);
     }

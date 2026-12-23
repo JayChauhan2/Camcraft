@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use crate::post::options::OptionValue;
 use crate::post::preview::{PreviewSample, DEFAULT_VMC_JSON};
-use crate::post::{cnc, engine};
+use crate::post::engine;
 use crate::schema::PostRef;
 use crate::{posting, setup};
 
@@ -141,7 +141,7 @@ pub fn preview(world: &World, req: PreviewRequest<'_>) -> Result<ScriptPreview, 
                 return Err("\"machine\" applies to a sample only; the document uses the machine of its mount".into());
             }
             let context = posting::program_context(world, req.cps, req.path)?;
-            let stream = cnc::serialize(&context.records);
+            let stream = crate::post::cnc_line::text(&context.records).map_err(|e| e.to_string())?;
             let setups = crate::setup_mount::program_mounts(world, file.is_none())
                 .into_iter()
                 .next()
@@ -156,8 +156,19 @@ pub fn preview(world: &World, req: PreviewRequest<'_>) -> Result<ScriptPreview, 
         Err(why) => return Ok(ScriptPreview::failed(why)),
     };
     Ok(match engine::run_program_with(req.cps, &mch, &stream, &opts, &id) {
-        // The post writes no program with engine warnings; neither does a
-        // document preview. A sample keeps its program for the author.
+        // The post writes no program with engine warnings, or with a
+        // record onCommand swallowed (#7820); neither does a document
+        // preview. A sample keeps its program for the author.
+        Ok(out) if document && out.swallowed > 0 => ScriptPreview {
+            errors: vec![ScriptError {
+                message: crate::post_refusal_groups::block_swallowed("", out.swallowed, &out.warnings),
+                line: None,
+                column: None,
+            }],
+            warnings: out.warnings,
+            swallowed: out.swallowed,
+            program: None,
+        },
         Ok(out) if document && !out.warnings.is_empty() => ScriptPreview {
             errors: vec![ScriptError {
                 message: format!("post blocked - {}", crate::post_refusal_groups::warning_list(&out.warnings)),
@@ -169,6 +180,7 @@ pub fn preview(world: &World, req: PreviewRequest<'_>) -> Result<ScriptPreview, 
             program: None,
         },
         Ok(mut out) => {
+            out.warnings.extend(out.notices); // #3596: shown, never blocking
             out.warnings.extend(posting::bake_yaw_warnings_for_setups(
                 world,
                 &setups,

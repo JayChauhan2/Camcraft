@@ -67,15 +67,16 @@ pub(crate) use floor_stock::floor_stock_depth_refusal;
 mod heights;
 pub use heights::*;
 mod radial_heights;
-pub use radial_heights::{RadialContext, ResolvedRadial, radial_context, radial_context_about, radial_context_about_scoped, radial_fields, radial_gate, resolve_one, resolve_radial};
+pub use radial_heights::{RadialContext, ResolvedRadial, ball_center_fields, radial_context, radial_context_about, radial_context_about_scoped, radial_fields, radial_gate, resolve_one, resolve_radial};
 mod heights_sel;
 pub use heights_sel::*;
 mod kinds;
 pub use kinds::*;
+mod pick_adaptive; mod pick_tabs; // #7882
 mod pick_kinds;
 pub use pick_kinds::*;
 mod seed;
-pub use seed::{free_name, free_name_avoiding, seed_condition, seed_for_tool, seed_params};
+pub use seed::{free_name, free_name_avoiding, seed_condition, seed_face_plane, seed_for_tool, seed_params};
 // #4599 b2: the Transfer operation's checks and work-spindle numbers.
 pub mod transfer;
 // #4599 b3: the part-off cut a Transfer owns, as the Part it generates.
@@ -87,7 +88,6 @@ mod params;
 mod hole_digest;
 mod hole_openings;
 mod hole_dips;
-mod slot_fit;
 pub mod slot_floor;
 // #1531: which 3D Finish patterns a flat end mill or bull-nose cuts.
 pub mod finish3d_tool;
@@ -96,19 +96,19 @@ mod finish3d_boundary;
 mod trochoid_op;
 pub use trochoid_op::TROCHOIDAL_SLOT_NO_PASS_ORDER;
 mod failure;
-pub use failure::{GenFailure, failure_of, skipped_of};
+pub use failure::{GenFailure, failure_of, lost_of, skipped_of};
 mod stamp;
 mod stamp_air_stock;
 mod finish_links;
 mod stamp_6124;
 mod stamp_6168; mod stamp_7026;
 mod stamp_6548;
-mod stamp_7117;
+mod stamp_7117; mod stamp_7342; mod stamp_7346; mod stamp_7442; mod stamp_7498; mod stamp_6594; mod stamp_8127; mod stamp_8279;
 mod stamp_deburr;
 mod stamp_tool;
 mod stamp_deburr_holder;
 pub use stamp::*;
-mod stamp_stock;
+mod stamp_stock; mod stamp_8208;
 pub use stamp_stock::reads_setup_stock;
 pub(crate) use stamp_stock::write_setup_stock;
 mod material;
@@ -120,6 +120,8 @@ mod drill_size;
 mod hole_pick;
 mod hole_pick_order;
 pub use hole_pick::{HolePick, HolePickAction, PickedHole, hole_pick_frame_problem, on_hole_wall, pick_hole};
+mod sheet_tab_pick;
+pub use sheet_tab_pick::{PickedTab, SheetTabView, TabPickAction, pick_sheet_tab, sheet_tabs_of};
 // #6131: group detected holes by diameter and type; plan one op per group.
 mod hole_groups;
 pub use hole_groups::*;
@@ -153,6 +155,12 @@ pub use footprint::machined_footprint;
 mod probe;
 // #108: the Probe operation's generation and protected-move law.
 pub mod probe_op;
+// #7729: the measurement results a probe operation carries after its
+// controller log was imported. The component lives here, not in
+// `schema.rs`: that file is past the 400-line law, and `failure` is the
+// precedent for a component whose reader sits beside its computation.
+pub mod probe_results;
+pub use probe_results::{join_probe_results, ProbeEntry, ProbeResults, probe_results_of};
 // #670: the Plasma Profile's seed and generation glue.
 pub mod plasma_op;
 // #1883: the Waterjet Profile's seed and generation glue.
@@ -182,6 +190,15 @@ mod agie_profile;
 mod agie_die;
 mod planner_switch;
 pub use planner_switch::{PHASE1_KINDS, check_engine, planner_engine};
+// #7382: the Settings choice of the planner, read at each collect.
+pub mod planner_choice;
+// #7534: the read-only stage trace of the operation graph pane.
+pub mod stage_trace;
+// #7534: the ports (label: value rows) of each node of that graph.
+pub mod stage_ports;
+// #7534: the rows of that graph that edit the operation (via the panel's command).
+pub mod stage_edit;
+mod stage_values;
 pub(crate) use agie_profile::{AgieSketch, agie_job, agie_quality, agie_sketch_job};
 mod wire_ruled;
 pub(crate) mod wire_sketch;
@@ -221,6 +238,8 @@ mod contour_auto_pick;
 pub use selection::*;
 mod picks;
 pub use picks::*;
+mod pick_door;
+pub use pick_door::{PickDoor, pick_door};
 mod stitch;
 use stitch::*;
 mod patch_ring;
@@ -239,6 +258,8 @@ use area::*;
 pub mod avoid;
 // #5747: the opening traverse against each 'Do not touch' item, through every pose.
 mod avoid_approach;
+mod avoid_overlap;
+pub use avoid_overlap::ProtectedPicks;
 pub use avoid::{overlap_issue as avoid_overlap_issue, route_links as route_avoid_links, verify_avoid};
 mod pocket_memo;
 pub use pocket_memo::pocket_slices;
@@ -251,6 +272,7 @@ mod boundary_include;
 pub use boundary_include::INCLUDE_ADDS_NOTHING;
 mod boundary_reach;
 mod boundary_turn;
+mod face_beside;
 use camcraft_geometry::boundary_chains;
 fn boundary_chain_error(error: boundary_chains::BoundaryError) -> GenError {
     match error {
@@ -260,6 +282,8 @@ fn boundary_chain_error(error: boundary_chains::BoundaryError) -> GenError {
     }
 }
 mod contour_open;
+// The Limit boundary of a 2D Contour: its rings cut only inside it.
+mod contour_limit;
 mod contour_sketch_pick;
 mod sketch_mark;
 mod sketch_memo;
@@ -275,6 +299,7 @@ pub(crate) use chamfer_sketch::is_sketch_chamfer;
 mod plasma_sketch;
 pub(crate) mod area_sketch;
 mod finish_clip;
+pub(crate) mod finish_scope;
 mod finish_picks;
 mod finish_entry;
 mod boundary_ctx;
@@ -315,13 +340,13 @@ mod bore_rings;
 use camcraft_motion::break_through;
 pub use bore_reach::DetectedHoles;
 pub use break_through::BELOW_STOCK_NOTE;
-mod drill_prior;
+mod drill_prior; mod deep_start_note; // #4095: the note of a deepened start with no pilot hole
 mod carried_stock;
 pub use carried_stock::{CARRIED_OUTSIDE_DECLARED, CARRIED_OUTSIDE_NOTED, carried_problems};
 pub(crate) use drill_prior::reads_prior;
 mod plunge_solid;
 mod predrilled_typed;
-pub use predrilled_typed::{TYPED_HOLE_NEEDS_ENTRY, TYPED_HOLE_POCKET_ONLY, TYPED_HOLE_POSED};
+pub use predrilled_typed::{TYPED_HOLE_NEEDS_ENTRY, TYPED_HOLE_NOT_CENTER_CUTTING, TYPED_HOLE_POCKET_ONLY, TYPED_HOLE_POSED};
 mod predrilled_entry;
 pub mod rest_op;
 pub use rest_op::REST_PREDRILLED;
@@ -333,12 +358,16 @@ mod predrilled_entry_tests;
 #[cfg(test)]
 mod authored_law_tests;
 mod rotary_law;
+#[cfg(test)]
+mod rotary_leave_tests;
+#[cfg(test)]
+mod rotary_stepdown_tests;
 mod rotary_window;
 pub(crate) mod spindle_law;
 pub use spindle_law::{spindle_reading, SpindleReading, SPINDLE_TOL};
 mod rotary_gate;
-// #6462: the Rotary Guided generate arm.
-mod rotary_guided_arm;
+mod rotary_guided_arm; // #6462: the Rotary Guided generate arm.
+mod rotary_flow_lean; // #7342: Rotary Flow's lean or shift, one or the other.
 mod rotary_traverse;
 mod rotary_picks;
 mod air_law;
@@ -355,7 +384,7 @@ mod air_stock;
 pub mod kept_rejudge;
 // #864: what a kind's gouge laws need of its model's fidelity.
 pub(crate) mod fidelity_law;
-mod clearance_stock;
+mod clearance_stock; mod exact_loop; pub mod exact_ride; mod exact_words; // #6594 S3a
 // #6260: the dive, plunge and undercut re-reads on the sure prior grid.
 mod prior_reread;
 mod first_traverse;
@@ -363,10 +392,13 @@ mod first_traverse_entry;
 mod first_traverse_live;
 mod post_hold;
 pub use post_hold::{hold_inputs, post_hold, status_word, HoldInputs, PostHold};
-pub use first_traverse_live::{effective_warnings as first_traverse_effective_warnings, entity_warnings as first_traverse_entity_warnings, entity_warnings_cached as first_traverse_entity_warnings_cached, post_warnings as first_traverse_post_warnings};
+pub use first_traverse_live::{effective_warnings as first_traverse_effective_warnings, entity_warnings as first_traverse_entity_warnings, entity_warnings_cached as first_traverse_entity_warnings_cached, post_warnings as first_traverse_post_warnings, post_warning, finding_of};
 mod first_traverse_posed;
+pub(crate) use first_traverse_posed::turns_work;
 mod first_traverse_table;
-mod top_stock;
+// #5798: the stock and part top in a tilted frame.
+mod tilted_top;
+mod top_stock; mod contour_exit; mod contour_travel;
 // #5611: a contour tab's height counts from the stock's bottom under a through cut.
 mod tab_stock;
 mod stock_top_law;
@@ -380,7 +412,7 @@ pub use pocket_fit::pocket_fit_advice;
 // #6383: a Threading insert as wide as the pitch, said at edit time.
 mod thread_fit;
 pub use thread_fit::{thread_fit_advice, thread_insert_too_wide};
-pub use top_stock::{CARRIED_STOCK_NOTE, TOP_STOCK_WARNING};
+pub use top_stock::{AIR_PASS_NOTE, CARRIED_STOCK_NOTE, TOP_STOCK_WARNING}; pub use contour_exit::EXIT_STOCK_NOTE;
 mod turning_credit;
 mod g76_start;
 mod turning_axis;
@@ -399,7 +431,7 @@ pub(crate) use turning_pick_verdict::fixture_pick_links;
 mod turning_pick_steel;
 pub(crate) use turning_pick_steel::picked_tool_steel_hits;
 mod turning_stock;
-pub use air_law::AIR_NOTE;
+pub use air_law::{AIR_NOTE, FACE_AIR_LEAD, FACE_AIR_NOTE};
 pub use generate::*;
 // #5680: the program ahead (`crate::rest`) reads each operation's leave.
 pub(crate) use generate::stock_to_leave_of;

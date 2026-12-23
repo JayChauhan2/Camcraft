@@ -206,16 +206,18 @@ impl<'a> SolidIndex<'a> {
                         // #1071: a thread being cut into its own minor wall;
                         // #2400: a declared inside-corner relief corridor.
                         let radius = a.rho_max() + grow;
-                        // The slot-opening (#5260) and mouth grants are the
-                        // cutting edge's on a cutting arc only (`cut_opening`):
-                        // a shank, holder or rapid on those facets convicts.
+                        // The slot-opening (#5260), mouth and thread-wall
+                        // (#7461) grants are the cutting edge's on a cutting
+                        // arc only (`cut_opening`): a shank, holder, rapid or
+                        // straight feed on those facets convicts.
                         let opening = cut_opening && self.thread_openings.get(&(f as usize)).is_some_and(|holes| {
                             holes.iter().any(|&i| bores.get(i).is_some_and(|b| b.holds_opening(p0, q0, radius, allow)))
                         });
                         let mouth = cut_opening && self.thread_mouths.get(&(f as usize)).is_some_and(|holes| {
                             holes.iter().any(|&i| bores.get(i).is_some_and(|b| b.holds_mouth(&self.facets[f as usize], p0, q0, radius, allow)))
                         });
-                        let threaded = upright && (opening || mouth || excused(bores, &self.facets[f as usize], p0, q0, radius, allow));
+                        let wall = cut_opening && excused(bores, &self.facets[f as usize], p0, q0, radius, allow);
+                        let threaded = upright && (opening || mouth || wall);
                         let relieved = upright && tri_in_zone(&self.facets[f as usize], p0, q0, a.rho_max() + grow,
                             [p0.z.min(q0.z) + a.z0, p0.z.max(q0.z) + a.z1], allow, reliefs);
                         if pen > ex + allow && !threaded && !relieved {
@@ -233,9 +235,20 @@ impl<'a> SolidIndex<'a> {
         within && !(upright && mid_in_zone(mid_p, p0, q0, band, allow, reliefs)) && self.inside(mid_p)
     }
 
+    /// The facets whose boxes meet the world box `lo..hi` (#8197).
+    pub(super) fn near(&mut self, lo: [f64; 3], hi: [f64; 3]) -> Vec<u32> {
+        self.gather(lo, hi);
+        self.cand.clone()
+    }
+
+    /// The facet `f` of [`Self::near`].
+    pub(super) fn facet(&self, f: u32) -> Option<&'a Triangle> {
+        self.facets.get(f as usize)
+    }
+
     /// Ray parity up +Z from `p`. A ray that grazes an edge or vertex
     /// is retried a hair aside; three degenerate tries fail closed.
-    fn inside(&mut self, p: Point3) -> bool {
+    pub(super) fn inside(&mut self, p: Point3) -> bool {
         for (dx, dy) in [(0.0, 0.0), (1.37e-7, 0.71e-7), (-0.93e-7, 1.73e-7)] {
             let q = Point3::new(p.x + dx, p.y + dy, p.z);
             self.gather([q.x, q.y, q.z], [q.x, q.y, self.hi[2] + 1.0]);

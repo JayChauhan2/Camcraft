@@ -65,7 +65,7 @@ pub(super) fn parse_feature_id(s: &str) -> Result<FeatureSel, String> {
 /// A part by name: a model the user imported, never stock, a tool, an
 /// operation, a setup, a work offset or a fixture.
 pub(super) fn req_model(env: &Env, name: &str) -> Result<Entity, String> {
-    let w = &env.world;
+    let w = env.session.world();
     let e = model::find_by_name(w, name).ok_or_else(|| format!("no model named '{name}'"))?;
     if !model::is_model(w, &e) {
         return Err(format!("'{name}' is not a model"));
@@ -78,7 +78,7 @@ pub(super) fn req_model(env: &Env, name: &str) -> Result<Entity, String> {
 
 /// A pickable entity for operation geometry: an imported part model or a placed DXF profile.
 pub(super) fn req_pick_target(env: &Env, name: &str) -> Result<Entity, String> {
-    let w = &env.world;
+    let w = env.session.world();
     let e = model::find_by_name(w, name)
         .ok_or_else(|| format!("no model named '{name}' - import a model or DXF profile first"))?;
     if crate::sketch::is_sketch(w, &e) {
@@ -105,7 +105,7 @@ pub(super) fn pick_on(env: &Env, v: &Value, target: fn(&Env, &str) -> Result<Ent
     let feature = parse_feature_id(req_str(m, "id")?)?;
     let pick = GeoSel { entity: entity.to_owned(), feature };
     // #692: the one pick rule - an id is taken only if a click could land on it.
-    crate::pick::check_pickable(&env.world, &pick)?;
+    crate::pick::check_pickable(env.session.world(), &pick)?;
     Ok(pick)
 }
 
@@ -136,7 +136,7 @@ fn contour_pick_of(env: &Env, v: &Value) -> Result<ContourPick, String> {
     req_pick_target(env, entity)?;
     let feature = parse_feature_id(req_str(m, "id")?)?;
     let pick = GeoSel { entity: entity.to_owned(), feature };
-    crate::pick::check_pickable(&env.world, &pick)?;
+    crate::pick::check_pickable(env.session.world(), &pick)?;
     let side = match m.get("side") {
         None => None,
         Some(sv) => parse_chain_side(sv)?,
@@ -197,27 +197,15 @@ pub(super) fn picks_view(w: &World, items: &[GeoSel]) -> Vec<Value> {
 }
 
 /// The feature-kind door: refusals the generation walks make by name,
-/// said at the pick instead, before anything lands in the History.
-pub(super) fn kind_door(w: &World, label: &str, params: &OpParams, items: &[GeoSel]) -> Result<(), String> {
-    let first = |pred: fn(&FeatureSel) -> bool| items.iter().find(|g| pred(&g.feature));
-    if matches!(params, OpParams::MultiAxisContour { .. } | OpParams::RotaryFlow { .. } | OpParams::RotaryGuided { .. }) {
-        // Their picks ARE the path: curves only (selection's
-        // drive_chains) - the contour's chains machine where they
-        // stand, and the flow band's chains span the band.
-        if let Some(g) = first(|f| !matches!(f, FeatureSel::Chain(_))) {
-            return Err(format!(
-                "{} is not an edge chain - a {label} operation machines picked edge chains",
-                crate::pick::geo_label(w, g)
-            ));
-        }
-    } else if operation::selection_drives_region(params)
-        && let Some(g) = first(|f| matches!(f, FeatureSel::Vertex(_)))
-    {
-        // A point bounds no region (the selection walk's own refusal).
-        return Err(format!(
-            "{} is a point - a {label} operation's area needs faces or edge chains",
-            crate::pick::geo_label(w, g)
-        ));
+/// said at the pick instead, before anything lands in the History. The
+/// command's own rule ([`operation::feature_kind_refusal`], #7627) is said
+/// here first, without the command's prefix.
+pub(super) fn kind_door(w: &World, params: &OpParams, items: &[GeoSel]) -> Result<(), String> {
+    // #7644: the chain-only kinds and the region point rule live in the
+    // shared check now, so the viewport command and this door say the
+    // same words.
+    if let Some(why) = operation::feature_kind_refusal(w, params, items) {
+        return Err(why);
     }
     Ok(())
 }
@@ -248,21 +236,21 @@ pub(super) fn set_operation_geometry(env: &mut Env, a: &Map<String, Value>) -> R
         }
         items.push(parsed.sel);
     }
-    let e = model::find_by_name(&env.world, &key).ok_or_else(|| format!("no operation named '{key}'"))?;
-    let op = model::operation_of(&env.world, &e).ok_or_else(|| format!("'{key}' is not an operation"))?;
-    kind_door(&env.world, op.params.kind().info().label, &op.params, &items)?;
+    let e = model::find_by_name(env.session.world(), &key).ok_or_else(|| format!("no operation named '{key}'"))?;
+    let op = model::operation_of(env.session.world(), &e).ok_or_else(|| format!("'{key}' is not an operation"))?;
+    kind_door(env.session.world(), &op.params, &items)?;
     let cmd = if matches!(op.params, OpParams::Contour { .. } | OpParams::PlasmaProfile(_)) {
-        SetOperationGeometry::with_chain_overrides(&env.world, &key, items, overrides)
+        SetOperationGeometry::with_chain_overrides(env.session.world(), &key, items, overrides)
     } else if !overrides.is_empty() {
         return Err(format!(
             "per-chain overrides apply to 2D Contour and Plasma Profile only, not {}",
             op.params.kind()
         ));
     } else {
-        SetOperationGeometry::new(&env.world, &key, items)
+        SetOperationGeometry::new(env.session.world(), &key, items)
     }
     .map_err(|e| e.to_string())?;
-    env.history.execute(&env.world, cmd);
+    env.session.execute(cmd);
     geometry_view(env, &key)
 }
 
@@ -274,7 +262,7 @@ pub(super) fn get_operation_geometry(env: &mut Env, a: &Map<String, Value>) -> R
 }
 
 pub(super) fn geometry_view(env: &Env, key: &str) -> Result<Value, String> {
-    let w = &env.world;
+    let w = env.session.world();
     let e = model::find_by_name(w, key).ok_or_else(|| format!("no operation named '{key}'"))?;
     let op = model::operation_of(w, &e).ok_or_else(|| format!("'{key}' is not an operation"))?;
     let (source, notes) = match &op.src {
@@ -362,7 +350,7 @@ pub(super) fn s_set_geometry() -> Value {
                         "model": { "type": "string", "description": "The model or DXF profile the feature is on." },
                         "id": { "type": "string", "description": "A feature id from list_features: face:0x…, chain:0x…, patch:0x…, vertex:0x…, sketch_chain:<hex>, or sketch_layer:<layer>." },
                         "side": { "type": ["string", "null"], "enum": ["inside", "outside", "left", "right", null], "description": "Closed chain: inside/outside. Open chain: left/right looking from list_features drawn_start to drawn_end, flipped by reverse; offset is cutter radius plus wall stock. Null keeps the default (open centerline). 2D Contour only." },
-                        "reverse": { "type": "boolean", "description": "Reverse the drawn_start to drawn_end direction before choosing Left/Right. On unset or closed chains, flip travel relative to operation climb." }
+                        "reverse": { "type": "boolean", "description": "Reverse the drawn_start to drawn_end direction before choosing Left/Right. An unset open chain is cut from drawn_start to drawn_end, and reverse cuts it the other way. On a closed chain, flip travel relative to operation climb." }
                     },
                     "required": ["model", "id"],
                     "additionalProperties": false

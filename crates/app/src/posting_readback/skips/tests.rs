@@ -76,6 +76,7 @@ fn another_reason_or_rule_keeps_its_words() {
         severity: Severity::NotChecked,
         line: None,
         message: GCODE_NO_STOCK.into(),
+        compared: None,
     });
     explain(&mut other, JobData { stock: false, travel: false });
     assert_eq!(rows(&other), [("coverage", GCODE_NO_STOCK)]);
@@ -87,4 +88,13 @@ fn explaining_keeps_verdict_and_blocking() {
     let (verdict, blocks) = (v.verdict, v.blocks_post);
     explain(&mut v, JobData { stock: true, travel: true });
     assert_eq!((v.verdict, v.blocks_post, v.more), (verdict, blocks, 0));
+}
+
+// #7070: one operation in a setup without stock makes the stock fact false; no operation gives no fact.
+#[test]
+fn the_stock_fact_needs_stock_for_every_operation() {
+    assert!(every(&[true, true]));
+    assert!(!every(&[true, false]));
+    assert!(!every(&[false, true]));
+    assert!(!every(&[]));
 }

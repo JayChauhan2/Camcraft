@@ -47,7 +47,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "get_readback",
-        description: "Post the document's program with its mounted post in memory and read it back. Returns verdict (passed, partial, not-checked or failed), blocks_post, findings and more. Each finding has rule, severity (error or not-checked), line (1-based program line, or null for the whole program) and message. Read-back can judge a single built-in Heidenhain Klartext program in a supported frame. The post answer checks the writer's actual output, including an explicit post override. The report is advisory. If the program does not post, this tool returns the refusal.",
+        description: "Post the document's program with its mounted post in memory and read it back. Returns verdict (passed, partial, not-checked or failed), blocks_post, findings and more. Each finding has rule, severity (error or not-checked), line (1-based program line, or null for the whole program), message and compared. compared is null, or for a finding that compares the plan with the program: quantity, axis, unit, planned and posted. A position is in mm. A null side means that no such word exists there. Read-back can judge a single built-in Heidenhain Klartext program in a supported frame. The post answer checks the writer's actual output, including an explicit post override. The report is advisory. If the program does not post, this tool returns the refusal.",
         schema: s_empty,
         run: get_readback,
     },
@@ -108,7 +108,7 @@ fn list_posts(env: &mut Env, _a: &Map<String, Value>) -> Result<Value, String> {
         Some(Err(why)) => (Vec::new(), Some(why)),
     };
     Ok(json!({
-        "selected": posting::post_ref_label(&posting::document_post_of(&env.world)),
+        "selected": posting::post_ref_label(&posting::document_post_of(env.session.world())),
         "builtin": builtin,
         "user_folder": folder.map(|p| p.display().to_string()),
         "user": user,
@@ -125,13 +125,13 @@ fn select_post(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {
         Some(Value::String(s)) => PostRef::Named(s.trim().to_owned()),
         Some(other) => return Err(format!("\"post\" must be a string or null, got {other}")),
     };
-    let previous = posting::post_ref_label(&posting::document_post_of(&env.world));
-    let cmd = SelectPost::new(&env.world, next).map_err(cmd_err)?;
-    env.history.execute(&env.world, cmd);
+    let previous = posting::post_ref_label(&posting::document_post_of(env.session.world()));
+    let cmd = SelectPost::new(env.session.world(), next).map_err(cmd_err)?;
+    env.session.execute(cmd);
     Ok(json!({
-        "post": posting::post_ref_label(&posting::document_post_of(&env.world)),
+        "post": posting::post_ref_label(&posting::document_post_of(env.session.world())),
         "previous": previous,
-        "post_source": crate::post_source::document(&env.world).word(),
+        "post_source": crate::post_source::document(env.session.world()).word(),
     }))
 }
 
@@ -193,7 +193,7 @@ fn preview_post(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> 
     };
     let options = option_overrides(a)?;
     let req = PreviewRequest { cps: &cps, path, sample, machine: named_machine(a)?, options: options.as_ref() };
-    let got = post_preview::preview(&env.world, req)?;
+    let got = post_preview::preview(env.session.world(), req)?;
     let errors: Vec<Value> = got.errors.iter().map(error_json).collect();
     let warning_count = got.warnings.len();
     Ok(match got.program {
@@ -231,7 +231,7 @@ fn save_post_script(env: &mut Env, a: &Map<String, Value>) -> Result<Value, Stri
 
 /// The `get_readback` tool (#5859): the read-back of the document's posted program.
 fn get_readback(env: &mut Env, _a: &Map<String, Value>) -> Result<Value, String> {
-    crate::posting_readback::readback_document(&env.world).map(|v| v.to_json())
+    crate::posting_readback::readback_document(env.session.world()).map(|v| v.to_json())
 }
 
 /// The `post` tool: write the program to an NC file.
@@ -252,6 +252,8 @@ pub(super) fn post(env: &mut Env, a: &Map<String, Value>) -> Result<Value, Strin
     if out.get("files").is_none() {
         out["files"] = json!([out.get("path").cloned().unwrap_or_else(|| json!(to))]);
     }
+    // #7222: the posted program's time by operation, as get_job reads it.
+    out["program_time"] = crate::program_time::program(env.session.world()).to_json();
     Ok(out)
 }
 
@@ -265,23 +267,23 @@ fn post_between_setups(env: &mut Env, word: &str, opts: Value) -> Result<Value, 
         let words: Vec<&str> = BetweenSetups::ALL.iter().map(|b| b.word()).collect();
         format!("unknown between_setups '{word}' - one of: {}", words.join(", "))
     })?;
-    let active = crate::setup::active(&env.world);
+    let active = crate::setup::active(env.session.world());
     if let Some(name) = active.as_deref()
-        && let Some(own) = crate::setup_post_options::own(&env.world, Some(name))
+        && let Some(own) = crate::setup_post_options::own(env.session.world(), Some(name))
     {
         if own.between_setups == want {
             return crate::script::api::v_post(env, vec![opts]);
         }
         let next = PostOptions { between_setups: want, ..own };
-        let cmd = crate::commands::SetSetupPostOptions::new(&env.world, name, Some(next)).map_err(|e| e.to_string())?;
+        let cmd = crate::commands::SetSetupPostOptions::new(env.session.world(), name, Some(next)).map_err(|e| e.to_string())?;
         return post_under(env, cmd, opts);
     }
-    let doc = crate::setup_post_options::document(&env.world);
+    let doc = crate::setup_post_options::document(env.session.world());
     if doc.between_setups == want {
         return crate::script::api::v_post(env, vec![opts]);
     }
     let next = PostOptions { between_setups: want, ..doc };
-    let cmd = crate::commands::SetPostOptions::new(&env.world, next).map_err(|e| e.to_string())?;
+    let cmd = crate::commands::SetPostOptions::new(env.session.world(), next).map_err(|e| e.to_string())?;
     post_under(env, cmd, opts)
 }
 
@@ -290,15 +292,15 @@ fn post_between_setups(env: &mut Env, word: &str, opts: Value) -> Result<Value, 
 /// leaves the document and both stacks as they were. A program that posts
 /// makes the change one undo step.
 fn post_under(env: &mut Env, cmd: impl crate::commands::Command + 'static, opts: Value) -> Result<Value, String> {
-    env.history.begin_group("Post with change");
-    env.history.execute(&env.world, cmd);
+    env.session.history_mut().begin_group("Post with change");
+    env.session.execute(cmd);
     match crate::script::api::v_post(env, vec![opts]) {
         Ok(value) => {
-            env.history.commit_group();
+            env.session.history_mut().commit_group();
             Ok(value)
         }
         Err(e) => {
-            env.history.rollback_group(&env.world);
+            env.session.rollback_group();
             Err(e)
         }
     }

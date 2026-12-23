@@ -13,7 +13,7 @@ use crate::schema::{Location, Operation, OperationMeta, Toolpath};
 use crate::setup;
 use crate::verify::Warning;
 
-use super::gates::{area_gate, family_gate, heights_gate, infeed_plan_gate, rotary_radial_gate, sinker_gate, slot_gate, tool_door, tool_gate, valid_src, wire_gate};
+use super::gates::{area_gate, family_gate, heights_gate, infeed_plan_gate, name_gate, rotary_radial_gate, sinker_gate, slot_gate, tool_door, tool_gate, valid_src, wire_gate};
 
 /// Create an operation entity. Deliberately does not generate: a new
 /// operation reads "never generated" until `GenerateOperation` runs, the
@@ -121,7 +121,7 @@ impl CreateOperation {
             side: WireSide::Die,
             picks: crate::path_picks::PathPicks {
                 start: vec![crate::path_picks::PathPick::xy(crate::geo2d::Point2::new(start[0], start[1]))],
-                exit: Vec::new(),
+                exit: Vec::new(), tabs: Vec::new(),
             },
             tabs: None,
             capture: false,
@@ -151,9 +151,7 @@ impl CreateOperation {
         named_entry: bool,
         spindle_rpm: Option<f64>,
     ) -> Result<Self, CommandError> {
-        if name.is_empty() {
-            return Err(CommandError::Invalid("operation name must not be empty".into()));
-        }
+        name_gate(name)?;
         if !model::name_is_free(world, name) {
             return Err(CommandError::NameConflict(name.to_string()));
         }
@@ -183,7 +181,7 @@ impl CreateOperation {
         crate::operation::probe_op::rect_gate(world, &params, tool).map_err(CommandError::Invalid)?;
         // #1445: a dwell that is not a time from 0 to the bound, or a fine
         // bore with no usable shift, by name.
-        if let Some(why) = params.dwell_refusal().or_else(|| params.fine_bore_refusal()).or_else(|| params.spot_to_refusal()).or_else(|| params.edge_follow_refusal()) {
+        if let Some(why) = params.dwell_refusal().or_else(|| params.fine_bore_refusal()).or_else(|| params.spot_to_refusal()).or_else(|| params.edge_follow_refusal()).or_else(|| params.deep_peck_refusal(crate::units::of(world))).or_else(|| params.deep_peck_machine_refusal(crate::part_in_spindle::work_kind(world, setup.as_deref()))) {
             return Err(CommandError::Invalid(why));
         }
         sinker_gate(world, setup.as_deref(), &params)?;
@@ -213,10 +211,10 @@ impl CreateOperation {
         let (reordered, order) = append_position(world, setup.as_deref())?;
         // #869: a new op starts on its machine's default coolant - Air on
         // a machine whose only coolant is an air blast, Flood elsewhere -
-        // so its first post never asks for a fluid the machine lacks.
+        // so its first post never asks for a fluid the machine lacks; a stated default wins (#3124).
         let coolant = crate::setup_mount::machine_of(world, setup.as_deref())
             .1
-            .map_or_else(Default::default, |m| crate::operation::CoolantMode::machine_default(&m.coolants));
+            .map_or_else(Default::default, |m| crate::operation::CoolantMode::new_operation_default(&m));
         let cmd = CreateOperation {
             name: name.to_string(),
             meta: OperationMeta { label: None, order: Some(order), needs_review: Vec::new() },
@@ -277,6 +275,7 @@ impl PasteOperation {
         mut operation: Operation,
         needs_review: Vec<String>,
     ) -> Result<Self, CommandError> {
+        if let Some(why) = camcraft_tools::tool_name::refusal_of(camcraft_tools::tool_name::Named::Operation, name) { return Err(CommandError::Invalid(why)); }
         if name.trim().is_empty() || !model::name_is_free(world, name) {
             return Err(CommandError::NameConflict(name.to_owned()));
         }
@@ -353,6 +352,9 @@ pub struct DeleteOperation {
     member_drop: Option<crate::commands::pattern_folder::MemberDrop>,
     /// #4480: undo brings the failure record back with the operation.
     failure: Option<crate::operation::GenFailure>,
+    /// #7729: undo brings the imported probe measurements back with the
+    /// operation (the `failure` precedent: the data leaves with it).
+    probe_results: Option<crate::operation::ProbeResults>,
 }
 
 impl DeleteOperation {
@@ -371,6 +373,7 @@ impl DeleteOperation {
             meta: model::operation_meta_of(world, &entity),
             member_drop: crate::commands::pattern_folder::MemberDrop::of(world, name),
             failure: crate::operation::failure_of(world, &entity),
+            probe_results: crate::operation::probe_results_of(world, &entity),
         })
     }
 }
@@ -405,6 +408,9 @@ impl Command for DeleteOperation {
         }
         if let Some(f) = &self.failure {
             entity.entity_view(world).set(f.clone());
+        }
+        if let Some(r) = &self.probe_results {
+            entity.entity_view(world).set(r.clone());
         }
     }
 }
