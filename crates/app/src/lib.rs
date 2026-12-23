@@ -19,6 +19,7 @@ pub mod cutting;
 // #7211: the depth a pass bites in the stock ahead, for the power gate.
 pub mod cutting_bite;
 // #890: which row of a tool's per-material cutting data the document picks.
+pub mod chip_pair;
 pub mod cutting_rows;
 // #6889: the stated machine limits a feeds-and-speeds edit is judged by.
 pub mod cutting_limits;

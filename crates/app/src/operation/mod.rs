@@ -104,7 +104,7 @@ mod stamp_deburr;
 mod stamp_tool;
 mod stamp_deburr_holder;
 pub use stamp::*;
-mod stamp_stock;
+mod stamp_stock; mod stamp_8208;
 pub use stamp_stock::reads_setup_stock;
 pub(crate) use stamp_stock::write_setup_stock;
 mod material;
