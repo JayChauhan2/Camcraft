@@ -26,6 +26,7 @@ mod fanuc_post;
 mod first_traverse_clearance;
 mod first_traverse_clearance_fanuc_family;
 mod grbl_dialect;
+mod grbl_family_manual_load; // #7144: grblHAL and FluidNC stops for a hand-loaded tool, never M6
 mod grbl_family_same_tool;
 mod grbl_realtime_comments;
 mod grbl_reverse_spindle;
