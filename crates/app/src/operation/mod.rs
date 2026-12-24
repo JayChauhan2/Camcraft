@@ -268,7 +268,7 @@ mod boundary;
 pub use boundary::AreaCtx;
 use boundary::AreaApplied;
 mod boundary_include;
-pub use boundary_include::INCLUDE_ADDS_NOTHING;
+pub use boundary_include::{FINISH_INCLUDE_NOTE, INCLUDE_ADDS_NOTHING, finish_include_note};
 mod boundary_reach;
 mod boundary_turn;
 mod face_beside;

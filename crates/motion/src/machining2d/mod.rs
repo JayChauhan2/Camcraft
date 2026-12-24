@@ -61,6 +61,7 @@ mod contour_avoid_clip;
 mod contour_avoid_emit;
 mod contour_avoid_open;
 mod contour_avoid_piece;
+mod contour_avoid_start;
 mod contour_avoid_stock;
 mod contour_avoid_whole;
 mod contour_parts;
