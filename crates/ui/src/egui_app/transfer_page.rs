@@ -8,7 +8,7 @@
 //! 4.3); no vendor material or text.
 
 use super::fields::*;
-use camcraft_app::operation::{PartOffCut, TransferOp};
+use camcraft_app::operation::{AutoField, OpType, PartOffCut, SeedInputs, TransferOp, auto_seed};
 
 pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut Cx<'_>) {
     let (u, tab) = (cx.u, cx.tab);
@@ -34,7 +34,8 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
     hint(ui, "the stage-2 setup: it runs on the other work spindle and takes the part from this one");
     prop_row(ui, "Sync speed", |ui| num_unit_row(ui, sync_rpm, "rpm"));
     hint(ui, "both spindles turn at this speed while the part changes hands");
-    auto_opt(ui, "C phase", "Off", phase_deg, "no phase sync", 0.0, |ui, v| num_unit(ui, v, "°"));
+    let phase = auto_seed(OpType::Transfer, AutoField::TransferPhase, SeedInputs::new());
+    auto_opt(ui, "C phase", "Off", phase_deg, "no phase sync", phase, |ui, v| num_unit(ui, v, "°"));
     hint(ui, "the angle the two C axes sync to before the clamp, from 0 up to 360; Off syncs the speed only");
     prop_row(ui, "Pick-off Z", |ui| num(ui, u, pickoff_z));
     prop_row(ui, "Grip length", |ui| num(ui, u, grip_length));

@@ -71,6 +71,10 @@ pub const SINKER_LAYER_MM: f64 = 1.0;
 pub const SINKER_WEAR_MM: f64 = 0.05;
 pub const SINKER_WEAR_OVER_MM: f64 = 5.0;
 
+/// The angle both C axes of a transfer sync to when the phase is first
+/// stated, degrees (#4599). 0 is the axes' own zero and a legal phase.
+pub const TRANSFER_PHASE_DEG: f64 = 0.0;
+
 /// The kerf a stated cut width starts from, mm, per sheet process: the
 /// numbers the pages seeded before #6888. A stated seed, not the mounted
 /// head's diameter: a changed seed changes a part dimension.
@@ -130,6 +134,8 @@ pub enum AutoField {
     SinkerWear,
     /// The depth the measured wear was taken over.
     SinkerWearOver,
+    /// The angle both C axes of a transfer sync to before the clamp (#4599).
+    TransferPhase,
     /// One contour override's lead-in length: the operation's own.
     LeadIn,
     /// One contour override's lead-out length: the operation's own.
@@ -143,7 +149,7 @@ impl AutoField {
         use OpType::{
             Adaptive2D, AdvancedSwarf, Bore, Contour5D, Drill, Finish3D, Flow5D, LaserProfile, Parallel5D, PlasmaProfile, Pocket,
             RotaryContour, RotaryFlow, RotaryGuided, RotaryParallel, SinkerBurn, SinkerSideBurn, Swarf, Thread,
-            TrochoidalSlot, WaterjetProfile,
+            Transfer, TrochoidalSlot, WaterjetProfile,
         };
         match self {
             Self::Stepover => &[
@@ -182,6 +188,7 @@ impl AutoField {
             Self::RetractFeed => &[Pocket],
             Self::PrepositionFeed => &[Drill],
             Self::SinkerLayer | Self::SinkerWear | Self::SinkerWearOver => &[SinkerBurn, SinkerSideBurn],
+            Self::TransferPhase => &[Transfer],
         }
     }
 
@@ -220,6 +227,7 @@ impl AutoField {
             Self::SinkerLayer => "layer",
             Self::SinkerWear => "wear_lost",
             Self::SinkerWearOver => "wear_over",
+            Self::TransferPhase => "phase_deg",
             Self::LeadIn => "lead_in",
             Self::LeadOut => "lead_out",
         }

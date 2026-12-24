@@ -40,6 +40,7 @@ fn field_of(name: &str, ty: OpType) -> Option<AutoField> {
         AutoField::SinkerLayer,
         AutoField::SinkerWear,
         AutoField::SinkerWearOver,
+        AutoField::TransferPhase,
         AutoField::LeadIn,
         AutoField::LeadOut,
     ];

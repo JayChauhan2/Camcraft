@@ -156,6 +156,7 @@ fn name(field: AutoField) -> &'static str {
         AutoField::SinkerLayer => "Layer step",
         AutoField::SinkerWear => "Measured wear",
         AutoField::SinkerWearOver => "Measured over",
+        AutoField::TransferPhase => "C phase",
         AutoField::LeadIn => "Lead-in length",
         AutoField::LeadOut => "Lead-out length",
     }
@@ -248,6 +249,7 @@ fn law(kind: OpType, field: AutoField, inputs: SeedInputs) -> Result<f64, AutoSe
         AutoField::SinkerLayer => SINKER_LAYER_MM,
         AutoField::SinkerWear => SINKER_WEAR_MM,
         AutoField::SinkerWearOver => SINKER_WEAR_OVER_MM,
+        AutoField::TransferPhase => TRANSFER_PHASE_DEG,
         // A lead of 0 is legal (the operation's own and an override's), so
         // the override starts at 0 too.
         AutoField::LeadIn | AutoField::LeadOut => non_negative(field, "own lead length", inputs.lead)?,

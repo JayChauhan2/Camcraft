@@ -366,6 +366,7 @@ fn every_auto_field_reaches_a_number_on_every_kind_that_draws_it() {
         AutoField::SinkerLayer,
         AutoField::SinkerWear,
         AutoField::SinkerWearOver,
+        AutoField::TransferPhase,
         AutoField::LeadIn,
         AutoField::LeadOut,
     ];
@@ -375,6 +376,8 @@ fn every_auto_field_reaches_a_number_on_every_kind_that_draws_it() {
         for &kind in field.kinds() {
             let seed = auto_seed(kind, field, ripe);
             match seed.number() {
+                // A phase of 0 degrees is an angle, not a missing number (#4599).
+                Ok(n) if field == AutoField::TransferPhase => assert_eq!(n, 0.0, "{kind:?}"),
                 Ok(n) => assert!(n.is_finite() && n > 0.0, "{kind:?} {field:?} seeded {n}"),
                 Err(why) => panic!("{kind:?} {field:?} has no seed: {why}"),
             }

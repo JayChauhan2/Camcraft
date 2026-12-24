@@ -41,6 +41,7 @@ fn field_of_label(label: &str, kind: OpType) -> Option<AutoField> {
         "Layer step" => AutoField::SinkerLayer,
         "Measured wear" => AutoField::SinkerWear,
         "Measured over" => AutoField::SinkerWearOver,
+        "C phase" => AutoField::TransferPhase,
         l if l.starts_with("Override ") && l.ends_with(" lead-in length") => AutoField::LeadIn,
         l if l.starts_with("Override ") && l.ends_with(" lead-out length") => AutoField::LeadOut,
         _ => return None,
