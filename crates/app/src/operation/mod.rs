@@ -81,6 +81,11 @@ pub use seed::{free_name, free_name_avoiding, seed_condition, seed_face_plane, s
 pub mod transfer;
 // #4599 b3: the part-off cut a Transfer owns, as the Part it generates.
 pub mod transfer_cut;
+// #6888: the seed behind every Auto row, one home for the pages and MCP.
+mod auto_seed;
+mod auto_seed_field;
+pub use auto_seed::{AutoSeedError, Seed, SeedInputs, auto_seed};
+pub use auto_seed_field::AutoField;
 pub mod tool_law;
 pub mod tool_gate;
 mod indexable_gate;

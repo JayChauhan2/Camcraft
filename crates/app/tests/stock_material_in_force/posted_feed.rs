@@ -89,7 +89,7 @@ const PAIR: &[&str] = &["feed", "plunge feed"];
 const LADDER: &[&str] = &["feed", "plunge feed", "entry plunge feed", "ramp entry feed", "lead-in feed"];
 
 /// Each kind and the feeds that the check reads: with every optional feed stated.
-const KINDS: [(&str, &[&str]); 52] = [
+const KINDS: [(&str, &[&str]); 53] = [
     ("Face", PAIR),
     ("2D Contour", &["feed", "plunge feed", "entry plunge feed", "ramp entry feed", "lead-in feed", "finish feed"]),
     ("2D Pocket", LADDER),
@@ -142,6 +142,7 @@ const KINDS: [(&str, &[&str]); 52] = [
     ("Laser Profile", &[]),
     ("Center Punch", &[]),
     ("Rotary Guided", PAIR),
+    ("Transfer", &[]),
 ];
 
 /// State `v` as the feed `what` of `p`.

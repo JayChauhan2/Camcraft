@@ -59,6 +59,8 @@ mod holder_dxf_tools;
 mod job;
 mod kind_fields;
 mod kind_ranges;
+// #6888: the Auto seed of each off-till-stated field.
+mod auto_rows;
 mod listen;
 mod probe_fields;
 pub mod link;
