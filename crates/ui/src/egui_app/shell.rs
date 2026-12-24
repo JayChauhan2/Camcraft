@@ -95,6 +95,10 @@ pub(crate) fn shell_layout(
     // clone and an equality test; the parse and the style swap happen
     // only on the change edge, before `current()` is read below.
     state.sync_theme(ui.ctx());
+    // #853 Part 2: put the CJK fallback back on the frame edge if a re-theme
+    // (`set_fonts`) dropped it. `add` is idempotent, so this only pays when
+    // the definitions changed.
+    super::workspace::cjk_fonts::sync(ui.ctx());
     // #5268: the kit's widget registry holds one frame (no growth).
     super::layout::kit_frame_start();
     // Ephemeral hover clears every frame before anything recomputes it (the
