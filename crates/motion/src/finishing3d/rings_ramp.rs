@@ -153,13 +153,24 @@ fn seg_clears_exact(facets: &[Triangle], a: Point3, b: Point3, r: f64, tol: f64)
         .all(|f| dist_seg_tri(a, b, f) >= limit)
 }
 
+/// Reason a ring ramp entry could not be planned.
+pub(super) enum PlanError {
+    /// An open run (after splitting/trimming) is too short for the lap cap;
+    /// caller skips it and reports it as rest (#8584).
+    RunTooShort,
+    /// Any other refusal (overhang, open edge, wall collision, zero angle).
+    Refused(String),
+}
+
+fn too_short(closed: bool, msg: &'static str) -> PlanError {
+    if closed { PlanError::Refused(msg.into()) } else { PlanError::RunTooShort }
+}
+
 /// Build the XY polyline of length `need` ending at `poly[0]`.
-/// Closed rings wrap backwards around `poly[0..n]` (then reverse for forward
-/// helical descent); open runs zig-zag along `poly` and end at `poly[0]`.
-fn ring_ramp_xy(poly: &[Point2], closed: bool, need: f64) -> Result<Vec<Point2>, String> {
+fn ring_ramp_xy(poly: &[Point2], closed: bool, need: f64) -> Result<Vec<Point2>, PlanError> {
     let seg_count = poly.len().saturating_sub(1);
     if seg_count == 0 {
-        return Err("the ring is too short for a ramp entry".into());
+        return Err(too_short(closed, "the ring is too short for a ramp entry"));
     }
     let mut lengths = Vec::with_capacity(seg_count);
     let mut total = 0.0;
@@ -169,10 +180,10 @@ fn ring_ramp_xy(poly: &[Point2], closed: bool, need: f64) -> Result<Vec<Point2>,
         total += d;
     }
     if !(total.is_finite() && total > 1e-6) {
-        return Err("the ring is too short for a ramp entry".into());
+        return Err(too_short(closed, "the ring is too short for a ramp entry"));
     }
     if need / total > MAX_RAMP_LAPS {
-        return Err("the ring ramp exceeds the lap cap".into());
+        return Err(too_short(closed, "the ring ramp exceeds the lap cap"));
     }
     let mut rev = vec![poly[0]];
     let mut rem = need;
@@ -238,14 +249,14 @@ fn build_along_ring(
     approach_z: f64,
     r: f64,
     p: &Finish3DParams,
-) -> Result<Vec<Point3>, String> {
+) -> Result<Vec<Point3>, PlanError> {
     let dz = approach_z - z_tip;
     if dz <= 1e-9 {
         let p0 = Point3::new(poly[0].x, poly[0].y, approach_z);
         return Ok(vec![p0]);
     }
     if !(p.ramp_angle.is_finite() && p.ramp_angle > 0.0) {
-        return Err("ramp angle must be positive for a ring ramp entry".into());
+        return Err(PlanError::Refused("ramp angle must be positive for a ring ramp entry".into()));
     }
     // Cap at 45° so every ramp move stays well outside `plunge_law`'s 30° axial cone.
     let theta = p.ramp_angle.min(45.0).to_radians();
@@ -256,7 +267,7 @@ fn build_along_ring(
         total_xy += (w[1].x - w[0].x).hypot(w[1].y - w[0].y);
     }
     if !(total_xy.is_finite() && total_xy > 1e-9) {
-        return Err("the ring is too short for a ramp entry".into());
+        return Err(too_short(closed, "the ring is too short for a ramp entry"));
     }
     let mut pts = Vec::with_capacity(xy.len());
     let mut acc = 0.0;
@@ -274,7 +285,7 @@ fn build_along_ring(
         let ca = Point3::new(w[0].x, w[0].y, w[0].z + r);
         let cb = Point3::new(w[1].x, w[1].y, w[1].z + r);
         if !seg_clears_exact(facets, ca, cb, r, p.tolerance) {
-            return Err("the ring ramp bites the wall".into());
+            return Err(PlanError::Refused("the ring ramp bites the wall".into()));
         }
     }
     Ok(pts)
@@ -290,23 +301,23 @@ pub(super) fn plan_entry(
     r: f64,
     p: &Finish3DParams,
     approach_z_at: &impl Fn(f64, f64) -> f64,
-) -> Result<RampEntry, String> {
+) -> Result<RampEntry, PlanError> {
     let entry = poly[0];
     let c = Point3::new(entry.x, entry.y, z_tip + r);
     let Some((n, along)) = contact_normal(facets, c) else {
-        return Err("no contact direction at the ring entry".into());
+        return Err(PlanError::Refused("no contact direction at the ring entry".into()));
     };
     let tilt = (n.x * n.x + n.y * n.y).sqrt();
     if n.z < DOWNWARD_NZ {
-        return Err(
+        return Err(PlanError::Refused(
             "the contact faces down; no ramp entry can lift clear of an overhang".into(),
-        );
+        ));
     }
     if n.z <= NORMAL_RAMP_NZ {
         if along < WALL_ALONG_MIN {
-            return Err(
+            return Err(PlanError::Refused(
                 "the contact sits on an open edge rather than a wall; no ramp entry can lift off it".into(),
-            );
+            ));
         }
         let mut approach_z = approach_z_at(entry.x, entry.y);
         let mut points = build_along_ring(facets, poly, closed, z_tip, approach_z, r, p)?;
@@ -324,13 +335,13 @@ pub(super) fn plan_entry(
     let cs = Point3::new(c.x + r * n.x, c.y + r * n.y, c.z + r * n.z);
     let approach_z = approach_z_at(cs.x, cs.y);
     if cs.z > approach_z + r {
-        return Err("the ramp start sits above the approach plane".into());
+        return Err(PlanError::Refused("the ramp start sits above the approach plane".into()));
     }
     if !leg_clears(facets, Point3::new(cs.x, cs.y, approach_z + r), cs, r, p.tolerance) {
-        return Err("the vertical approach bites the wall".into());
+        return Err(PlanError::Refused("the vertical approach bites the wall".into()));
     }
     if !leg_clears(facets, cs, c, r, p.tolerance) {
-        return Err("the diagonal bites the wall".into());
+        return Err(PlanError::Refused("the diagonal bites the wall".into()));
     }
     Ok(RampEntry::Normal { cs, approach_z })
 }

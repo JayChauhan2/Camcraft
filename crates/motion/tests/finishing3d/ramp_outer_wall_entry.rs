@@ -247,6 +247,59 @@ fn overhang_blocks_both_downward_contact_and_colliding_ring_ramp() {
 }
 
 #[test]
+fn drafted_block_short_open_run_does_not_abort_whole_waterline_finish() {
+    // #8584: 20x20x10 mm block with 0.1 deg outward draft, 4 mm ball, tol 0.03,
+    // clearance 10 mm above top, ramp 15 deg. A short open run hitting the lap
+    // cap must not abort the whole finish via guard_shaped.
+    use camcraft_motion::finishing3d::waterline;
+    let draft = 10.0 * 0.1_f64.to_radians().tan();
+    let top = 10.0 + draft;
+    let v = [
+        p3(-10.0, -10.0, 0.0),
+        p3(10.0, -10.0, 0.0),
+        p3(10.0, 10.0, 0.0),
+        p3(-10.0, 10.0, 0.0),
+        p3(-top, -top, 10.0),
+        p3(top, -top, 10.0),
+        p3(top, top, 10.0),
+        p3(-top, top, 10.0),
+    ];
+    let q = |a: usize, b: usize, c: usize, d: usize| [Triangle::new(v[a], v[b], v[c]), Triangle::new(v[a], v[c], v[d])];
+    let mut facets = Vec::new();
+    facets.extend(q(0, 3, 2, 1)); // bottom
+    facets.extend(q(4, 5, 6, 7)); // top
+    facets.extend(q(0, 1, 5, 4)); // -y
+    facets.extend(q(1, 2, 6, 5)); // +x
+    facets.extend(q(2, 3, 7, 6)); // +y
+    facets.extend(q(3, 0, 4, 7)); // -x
+
+    let mut p = ramp_params(10.0, 0.0);
+    p.pattern = FinishPattern::Waterline;
+    p.tool_diameter = 4.0;
+    p.tolerance = 0.03;
+    p.clearance_z = 20.0;
+    p.retract_z = Some(15.0);
+    p.ramp_angle = 15.0;
+    p.stepover = Some(0.5);
+    let path = center_cut_guard_shaped(
+        "3D Finish",
+        true,
+        &Solid { top: f64::INFINITY, footprint: None },
+        true,
+        &p,
+        |cfg| waterline(&facets, cfg),
+    )
+    .expect("short open run must not refuse whole finish");
+    assert!(!path.moves.is_empty(), "finish must produce moves");
+    eprintln!("8584 waterline notes: {:?}", path.notes);
+    assert!(
+        path.notes.iter().any(|n| n.contains("short open ring runs skipped")),
+        "expected skipped-short note for the trimmed open run; got {:?}",
+        path.notes
+    );
+}
+
+#[test]
 fn zero_ramp_angle_vertical_wall_entry_is_still_refused_by_name() {
     // Safety guardrail: when the ring ramp cannot be built (zero ramp angle),
     // the operation refuses by name instead of silently plunging into stock.

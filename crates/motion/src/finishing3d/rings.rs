@@ -180,6 +180,7 @@ pub(super) fn emit_rings_seamed(
     let band = matches!(p.pattern, FinishPattern::Blend);
     let mut any = false;
     let mut refused = 0usize;
+    let mut skipped_short = 0usize;
     crate::progress::expect(zs.len()); // #4444: one progress step per level
     for &z_tip in zs {
         crate::cancel::check()?; // #3035: a cancelled job stops at the next level
@@ -325,7 +326,14 @@ pub(super) fn emit_rings_seamed(
                 let ramped = if p.entry_ramp {
                     match ramp::plan_entry(facets, &poly, closed, z_tip, r, p, &approach_z_at) {
                         Ok(plan) => ramp::emit_entry(b, plan, entry, z_tip, p, *last),
-                        Err(why) => {
+                        Err(ramp::PlanError::RunTooShort) => {
+                            // #8584: leave out an open run too short for a certified
+                            // ramp entry within the lap cap (never emit an unproved
+                            // plunge or abort the whole finish).
+                            skipped_short += 1;
+                            continue;
+                        }
+                        Err(ramp::PlanError::Refused(why)) => {
                             b.note(format!("ramp entry at z {z_tip:.4} refused: {why}"));
                             false
                         }
@@ -395,6 +403,11 @@ pub(super) fn emit_rings_seamed(
     if refused > 0 {
         b.note_lost(format!(
             "rings: {refused} ring entries refused - their plunge column from the approach plane crosses the solid; what hides there stands as rest, reported not cut"
+        ));
+    }
+    if skipped_short > 0 {
+        b.note_lost(format!(
+            "rings: {skipped_short} short open ring runs skipped - too short for a certified ramp entry within the lap cap; what hides there stands as rest, reported not cut"
         ));
     }
     Ok(any)
