@@ -14,12 +14,14 @@ use flecs_ecs::prelude::World;
 
 use camcraft_app::accessory::{Accessory, JawChuck};
 use camcraft_app::commands::{AccessoryPlacement, ConfirmHang, CreateOperation, GenerateOperation, History, InsertAccessory, SetAccessory};
+use camcraft_app::drilling::{CycleChoice, Hole};
+use camcraft_app::geo2d::Point2;
 use camcraft_app::operation::{Height, OpParams, SrcRef};
 use camcraft_app::schema::Location;
 use camcraft_app::seat_check::{self, Finding, Level};
 
-use super::turning_transfer::sub_lathe;
-use super::turning_transfer_carry::{INSERT, carry_world, face_in_sub, hand_over, sub_chuck, transfer};
+use super::turning_transfer::{add_tool, sub_lathe};
+use super::turning_transfer_carry::{carry_world, face_in_sub, hand_over, sub_chuck, transfer};
 
 const CHUCK: &str = "3-jaw chuck";
 
@@ -27,20 +29,29 @@ const CHUCK: &str = "3-jaw chuck";
 fn two_stage(cut_ahead: bool) -> (World, History) {
     let (world, mut h) = carry_world(true, sub_lathe());
     if cut_ahead {
-        // It faces down to the bar's end at z 28: the program has an operation ahead, so the
-        // piece is read from its field and not from the bar's number.
-        let face = OpParams::Facing {
-            tolerance: 0.05,
+        // A centre drill from the bar's end at z 28 down to z 18. It leaves the outside as it is,
+        // but the program has an operation ahead: the piece is read from its field.
+        add_tool(&world, &mut h, "DR-0400");
+        let hole = Hole { xy: Point2::new(0.0, 0.0), radius: 2.0, entry_z: 28.0, floor_z: 18.0, through: false, stepped: false };
+        let drill = OpParams::Drill {
+            break_through: None,
+            break_through_from: Default::default(),
             clearance_z: Height::fixed(40.0),
-            top_z: Height::fixed(30.0),
-            bottom_z: Height::fixed(28.0),
-            stepdown: 0.5,
-            feed: 150.0,
+            retract_z: None,
+            top_z: Height::fixed(28.0),
+            bottom_z: None,
+            cycle: CycleChoice::Auto,
+            peck: 0.0,
+            dwell: 0.0,
+            feed: 120.0,
             plunge_feed: 80.0,
+            holes: vec![hole],
+            cross: vec![],
             picks: Default::default(),
+            deep_peck: None,
         };
-        h.execute(&world, CreateOperation::new(&world, "F0", INSERT, SrcRef::Entity("part".into()), face).expect("F0"));
-        h.execute(&world, GenerateOperation::new(&world, "F0").expect("F0 generates"));
+        h.execute(&world, CreateOperation::new(&world, "D0", "DR-0400", SrcRef::Entity("part".into()), drill).expect("D0"));
+        h.execute(&world, GenerateOperation::new(&world, "D0").expect("D0 generates"));
     }
     hand_over(&world, &mut h, transfer());
     face_in_sub(&world, &mut h).expect("F1 generates in Sub");

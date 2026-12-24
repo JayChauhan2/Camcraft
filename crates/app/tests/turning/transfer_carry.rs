@@ -39,7 +39,7 @@ use camcraft_app::schema::Location;
 use super::turning_transfer::{add_tool, rod_mesh, sub_lathe};
 
 const BLADE: &str = "GT-0300";
-pub(super) const INSERT: &str = "TN-1600-0R8";
+const INSERT: &str = "TN-1600-0R8";
 const NOSE: f64 = 0.8;
 const MILL: &str = "EM-0600-4FL";
 
