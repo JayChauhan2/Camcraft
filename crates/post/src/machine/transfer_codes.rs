@@ -148,12 +148,12 @@ pub(super) fn parse(v: Option<&Value>, id: &str) -> Result<Option<TransferCodes>
         (out.clamp.as_deref(), out.unclamp.as_deref(), "clamp and unclamp"),
         (out.sync_on.as_deref(), out.sync_off.as_deref(), "sync_on and sync_off"),
     ] {
-        if let (Some(x), Some(y)) = (a, b) {
-            if x.eq_ignore_ascii_case(y) {
-                return Err(format!(
-                    "machine file: work_spindle '{id}': transfer {pair} state the same word '{x}' - opposite actions must differ, or the posted transfer runs one word to do both"
-                ));
-            }
+        if let (Some(x), Some(y)) = (a, b)
+            && x.eq_ignore_ascii_case(y)
+        {
+            return Err(format!(
+                "machine file: work_spindle '{id}': transfer {pair} state the same word '{x}' - opposite actions must differ, or the posted transfer runs one word to do both"
+            ));
         }
     }
     // The post writes the angle behind `phase_address` (`R25.`). The address must be one
