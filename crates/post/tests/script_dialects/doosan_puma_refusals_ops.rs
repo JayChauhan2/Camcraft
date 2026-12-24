@@ -333,7 +333,7 @@ fn out_of_scope_features_and_unlisted_optional_mcodes_are_refused() {
 
     // B3: real Record::Transfer and Record::Part { loading: false }
     let mut r5 = simple_section();
-    r5.insert(4, cnc::Record::Transfer { from: 1, to: 2 });
+    r5.insert(4, cnc::Record::Transfer { from: 1, to: 2, hand: None });
     assert_refused(&run_opts(r5, valid_opts()), "sub-spindle part transfer");
 
     let mut r6 = simple_section();

@@ -311,7 +311,8 @@ fn carry_points(params: &mut OpParams, delta: Location) -> Result<(), &'static s
             return Err("clear the wire tabs and matching points before this move");
         }
         // No wildcard: a new kind must say here if it stores a place. These
-        // have none, or only the points, tabs and hole lists read below.
+        // have none, or only the points, tabs and hole lists read below. The Z
+        // numbers of a Transfer are places of the receiving spindle's axis.
         OpParams::Face { .. } | OpParams::Contour { .. } | OpParams::VCarve { .. } | OpParams::Engrave { .. } | OpParams::RotaryFlow { .. }
             | OpParams::RotaryGuided { .. } | OpParams::Chamfer2D { .. } | OpParams::Pocket { .. } | OpParams::Offset2D { .. }
             | OpParams::Adaptive2D { .. } | OpParams::Trace { .. } | OpParams::Drill { .. } | OpParams::Bore { .. } | OpParams::Thread { .. }
@@ -319,7 +320,7 @@ fn carry_points(params: &mut OpParams, delta: Location) -> Result<(), &'static s
             | OpParams::Contour5D { .. } | OpParams::Parallel5D { .. } | OpParams::Swarf { .. } | OpParams::AdvancedSwarf { .. }
             | OpParams::RotaryContour { .. } | OpParams::RotaryParallel { .. } | OpParams::RotaryOffset { .. } | OpParams::MultiAxisRough { .. }
             | OpParams::Flow5D { .. } | OpParams::MultiAxisContour { .. } | OpParams::Facing { .. } | OpParams::ProfileRough { .. }
-            | OpParams::ProfileFinish { .. } | OpParams::GrooveRough { .. } | OpParams::GrooveFinish { .. } | OpParams::Part { .. }
+            | OpParams::ProfileFinish { .. } | OpParams::GrooveRough { .. } | OpParams::GrooveFinish { .. } | OpParams::Part { .. } | OpParams::Transfer(_)
             | OpParams::Threading { .. } | OpParams::Chamfering { .. } | OpParams::TaperTurning { .. } | OpParams::MultiPassTurning { .. }
             | OpParams::FormTurning { .. } | OpParams::BoringTurning { .. } | OpParams::PlasmaProfile(_) | OpParams::WaterjetProfile(_)
             | OpParams::LaserProfile(_) | OpParams::CenterPunch(_) | OpParams::WireContour(_) => {}
