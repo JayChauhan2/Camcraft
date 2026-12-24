@@ -135,10 +135,17 @@ fn tab_plan(widths: &[f32], active: usize, available: f32) -> (Vec<usize>, Vec<u
     if all <= available {
         return ((0..widths.len()).collect(), Vec::new());
     }
-    let mut shown = Vec::new();
-    let mut used = 0.0;
-    for distance in 0..widths.len() {
-        let before = active.checked_sub(distance).filter(|index| distance > 0 && *index < widths.len());
+    let Some(&active_width) = widths.get(active) else {
+        return (Vec::new(), (0..widths.len()).collect());
+    };
+    // The active document always keeps its tab (#8630): it is planned
+    // first, and when even its box does not fit the room the strip draws
+    // it shortened. A neighbour with a shorter name never takes its
+    // place in the strip.
+    let mut shown = vec![active];
+    let mut used = active_width.min(available);
+    for distance in 1..widths.len() {
+        let before = active.checked_sub(distance).filter(|index| *index < widths.len());
         let after = active
             .checked_add(distance)
             .filter(|index| *index < widths.len());
@@ -146,16 +153,13 @@ fn tab_plan(widths: &[f32], active: usize, available: f32) -> (Vec<usize>, Vec<u
             if shown.contains(&index) {
                 continue;
             }
-            let needed = widths[index] + if shown.is_empty() { 0.0 } else { TAB_GAP };
+            let needed = widths[index] + TAB_GAP;
             if used + needed > available {
                 continue;
             }
             shown.push(index);
             used += needed;
         }
-    }
-    if shown.is_empty() && widths.get(active).is_some() {
-        shown.push(active);
     }
     shown.sort_unstable();
     let hidden = (0..widths.len()).filter(|index| !shown.contains(index)).collect();

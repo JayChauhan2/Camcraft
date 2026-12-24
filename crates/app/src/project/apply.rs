@@ -787,6 +787,7 @@ pub(super) fn check_and_apply(world: &World, mut file: ProjectFile) -> Result<Ve
     let model_names: std::collections::HashSet<String> = file.entities.iter()
         .filter(|e| e.kind.unwrap_or(EntityKind::Model) == EntityKind::Model)
         .map(|e| e.name.clone()).collect();
+    let followed = file.entities.iter().filter(|e| e.operation.as_ref().is_some_and(|o| o.places_follow) || e.pattern.as_ref().is_some_and(|p| p.direction.is_some())).map(|e| e.name.clone()).collect(); // #8412
     for mut dto in file.entities {
         let kind = dto.kind.unwrap_or(EntityKind::Model);
         let entity = model::spawn(world, &dto.name);
@@ -1049,9 +1050,8 @@ pub(super) fn check_and_apply(world: &World, mut file: ProjectFile) -> Result<Ve
             entity.entity_view(world).set(super::fixture_keys::fixture_def(f, &dto.name, &mut notes));
         }
     }
-    // #1056: a model copy saved before it carried its own flag takes its
-    // source's, so deleting that source later cannot clear it.
-    crate::model_fidelity::adopt_copies(world);
+    crate::model_fidelity::adopt_copies(world); // #1056: a legacy model copy takes its source's flag
+    crate::commands::turn_places::check_loaded(world, &followed);
     // #819: a place on a plate the file does not hold is dropped, never
     // left for the next plate of that name to pick up.
     for name in crate::plate::mount::drop_dangling(world) {

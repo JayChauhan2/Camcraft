@@ -2109,7 +2109,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     spec.names_list()
                 ));
             }
-            path.notes.extend(picked.note);
+            path.notes.extend(picked.note.into_iter().chain(include_only.then(|| super::FINISH_INCLUDE_NOTE.to_owned())));
             if let Some((f, w)) = &land {
                 path.notes.push(f.note(*w));
             }

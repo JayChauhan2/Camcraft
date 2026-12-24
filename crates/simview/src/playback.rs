@@ -134,7 +134,7 @@ impl Playback {
     #[must_use]
     pub fn at_most_a_cell_thick(&self) -> bool {
         let (lo, hi) = self.bounds();
-        thinnest(lo, hi) <= self.cell()
+        thinnest(lo, hi) <= self.cell() * (1.0 + 1e-9)
     }
 
     /// The NC line of each move.

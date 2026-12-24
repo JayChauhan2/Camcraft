@@ -98,6 +98,7 @@ mod interact_heights;
 mod state_history;
 mod selection_undo;
 mod state_selection;
+mod state_delete; // #5860
 mod state_closed_document;
 pub(crate) mod sketch_overlay;
 mod height_display;

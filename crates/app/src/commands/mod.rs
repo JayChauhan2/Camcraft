@@ -67,10 +67,10 @@ pub mod stock_source_only;
 pub mod stock_material;
 pub mod setup;
 pub mod setup_delete;
-// #196: a setup's picked program offset.
+pub mod turn_places;
 pub mod setup_align;
 mod align_stock;
-pub mod setup_wcs;
+pub mod setup_wcs; // #196: a setup's picked program offset.
 // #6645: toggle a setup's leading Probe work-offset operation.
 pub mod setup_probe;
 // #343: a setup's own machine and post.

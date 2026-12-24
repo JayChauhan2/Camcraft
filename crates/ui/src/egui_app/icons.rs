@@ -25,7 +25,7 @@ use egui::{ColorImage, Context, TextureHandle, TextureOptions};
 /// names the kit asks for. They are not textures of this set: their SVG
 /// masters (Tabler geometry, assets/ui/LICENSES.md) are in
 /// `layout/kit_icons.rs`, and `ensure_kit_icons` installs them into the kit.
-pub(crate) const KIT_GLYPHS: [&str; 24] = [
+pub(crate) const KIT_GLYPHS: [&str; 25] = [
     "chevron",
     "chevron_right",
     "home",
@@ -53,6 +53,8 @@ pub(crate) const KIT_GLYPHS: [&str; 24] = [
     "star",
     "star_filled",
     "plus",
+    // #7556: the view compass's turn-around button.
+    "turn_around",
 ];
 pub(crate) use super::layout::ensure_kit_icons;
 

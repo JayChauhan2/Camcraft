@@ -10,6 +10,9 @@ use crate::schema::{FixtureDef, Location, ModelGroupDef, Operation, OperationMet
 use crate::stock::StockShape;
 use super::tool::ToolRecords;
 
+mod refs;
+pub use refs::{user_of, ModelUser};
+
 pub struct DeleteEntity {
     name: String,
     location: Location,
@@ -46,6 +49,8 @@ pub struct DeleteEntity {
     sketch: Option<crate::schema::Sketch>,
     /// #2015: a stock's workpiece material, restored with it.
     stock_material: Option<crate::tools::WorkMaterial>,
+    /// An untouched datum copy must not turn into declared stock on undo.
+    stock_copied: bool,
     wcs: bool,
     /// #1720: a deleted WCS's flipped axes come back with its undo.
     wcs_flip: [bool; 3],
@@ -114,6 +119,7 @@ impl DeleteEntity {
             stock: model::stock_def_of(world, &entity),
             sketch: crate::sketch::sketch_of(world, &entity),
             stock_material: crate::stock_material::of_entity(world, &entity),
+            stock_copied: entity.entity_view(world).has(crate::schema::CopiedStock),
             wcs: model::is_wcs(world, &entity),
             wcs_flip: crate::setup_wcs_flip::of_entity(world, &entity),
             tool: ToolRecords::for_delete(world, &entity, name)?,
@@ -166,7 +172,7 @@ impl Command for DeleteEntity {
             return; // already restored (idempotent redo path)
         }
         let entity = model::spawn(world, &self.name);
-        model::set_transform(world, &entity, self.location);
+        model::restore_transform(world, &entity, self.location);
         if let Some(tris) = &self.facets {
             model::set_facets(world, &entity, tris.clone());
         }
@@ -186,6 +192,9 @@ impl Command for DeleteEntity {
                 .entity_view(world)
                 .set(StockDef { shape: shape.clone() });
             crate::stock_material::land_entity(world, &entity, self.stock_material);
+            if self.stock_copied {
+                entity.entity_view(world).add(crate::schema::CopiedStock);
+            }
         }
         if self.wcs {
             entity.entity_view(world).add(Wcs);
