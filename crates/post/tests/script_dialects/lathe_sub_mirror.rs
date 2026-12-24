@@ -117,6 +117,29 @@ fn a_mirror_through_a_script_that_does_not_declare_it_is_refused_by_name() {
     }
 }
 
+/// A post that reads no `WorkSpindle` writes the plain start of the first spindle, while the
+/// part stands in the second one. Each such post is refused, also when the control mirrors Z.
+#[test]
+fn a_lathe_post_that_knows_no_sub_spindle_is_refused_for_one_by_name() {
+    const OTHERS: [(&str, &str); 4] = [
+        ("haas", include_str!("../../../../assets/posts/haas-lathe.cps")),
+        ("tormach", include_str!("../../../../assets/posts/tormach-lathe.cps")),
+        ("centroid", include_str!("../../../../assets/posts/centroid-lathe.cps")),
+        ("doosan-puma", include_str!("../../../../assets/posts/doosan-puma-lathe.cps")),
+    ];
+    for (name, cps) in OTHERS {
+        for z_sense in [ZSense::Control, ZSense::Post] {
+            match engine::run(cps, &sub_lathe(sub(z_sense, None)), &section("sub", arc_body())) {
+                Err(PostError::Refused(why)) => assert!(why.contains("'sub'") && why.contains("S2"), "{name}: {why}"),
+                other => panic!("{name}, {z_sense:?}: refused, not {:?}", other.map(|o| (o.program, o.warnings))),
+            }
+        }
+        // The first work spindle is the one that these posts start: no such refusal.
+        let main = engine::run(cps, &sub_lathe(sub(ZSense::Control, None)), &section("main", arc_body()));
+        assert!(main.is_ok(), "{name}: {:?}", main.err());
+    }
+}
+
 #[test]
 fn a_sub_spindle_section_without_its_own_spindle_words_is_refused_by_name() {
     // Second review of #4600: the plain M03/M04/M05 would drive the first spindle (which holds

@@ -702,3 +702,19 @@ program that the post then refuses. A Transfer's section has few moves, so the m
 
 **Pinned by** `the_gate_names_a_blade_move_past_the_cut_while_both_spindles_grip`
 (`crates/app/tests/turning/transfer_cut.rs`).
+
+## 22. Only a post that declares it posts a section on another work spindle
+
+**Chosen:** a section on a work spindle that is not the machine's first is refused by name when
+the post script does not declare `subSpindleZ = true`, for each `z_sense`. Before, the engine
+asked only when the post mirrors Z.
+
+**Why:** a script without the declaration does not read `PARAM WorkSpindle`. With `z_sense:
+control` it posted the setup of the sub-spindle with the plain start code of the first spindle:
+the part stands still under the tool, with no message. The Haas, Tormach, Centroid and Doosan
+Puma lathe posts are such scripts.
+
+**Dropped:** a refusal in each of those posts. A user's own script would still pass.
+
+**Pinned by** `a_lathe_post_that_knows_no_sub_spindle_is_refused_for_one_by_name`
+(`crates/post/tests/script_dialects/lathe_sub_mirror.rs`).

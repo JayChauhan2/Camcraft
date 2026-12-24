@@ -23,8 +23,9 @@
 //!
 //! Refused by name: a work spindle the machine does not list; a sub-spindle (not the first work
 //! spindle, on a Z axis of its own) that states no `z_sense` (the file reader requires it, so
-//! only a machine built in code can lack it; a fixed headstock is programmed in the turret's Z); a mirror through a script that does not declare
-//! `subSpindleZ = true`; and every refusal of the mirror (a canned cycle on the inverted Z,
+//! only a machine built in code can lack it; a fixed headstock is programmed in the turret's Z); a section on any work spindle but the
+//! first through a script that does not declare `subSpindleZ = true`, whoever mirrors its Z (such a script reads no
+//! `WorkSpindle`, so it would start the first spindle); and every refusal of the mirror (a canned cycle on the inverted Z,
 //! C-axis live tooling, probing).
 
 use serde_json::{Value, json};
@@ -70,8 +71,8 @@ fn param<'a>(chunk: &'a [Record], name: &str) -> Option<&'a Value> {
     })
 }
 
-/// Whether the work spindle `id` of the machine has its Z mirrored by the post.
-fn mirrored(list: &Value, id: &str, op: &str) -> Result<bool, PostError> {
+/// The place of the work spindle `id` in the machine's list, and whether the post mirrors its Z.
+fn mirrored(list: &Value, id: &str, op: &str) -> Result<(usize, bool), PostError> {
     let spindles = list.as_array().map(Vec::as_slice).unwrap_or_default();
     let Some(at) = spindles.iter().position(|w| w.get("id").and_then(Value::as_str) == Some(id)) else {
         return Err(PostError::Refused(format!(
@@ -81,10 +82,10 @@ fn mirrored(list: &Value, id: &str, op: &str) -> Result<bool, PostError> {
     let ws = spindles.get(at);
     let moves = ws.and_then(|w| w.get("zAxis")).is_some_and(|z| !z.is_null());
     match ws.and_then(|w| w.get("zSense")).and_then(Value::as_str) {
-        Some("post") => Ok(true),
-        Some(_) => Ok(false),
+        Some("post") => Ok((at, true)),
+        Some(_) => Ok((at, false)),
         // A fixed headstock (no Z axis of its own) is programmed in the turret's Z.
-        None if at == 0 || !moves => Ok(false),
+        None if at == 0 || !moves => Ok((at, false)),
         None => Err(PostError::Refused(format!(
             "{op}its setup is on the sub-spindle '{id}', and the machine does not state its z_sense \
              (\"control\" or \"post\") - the post cannot tell who mirrors its Z"
@@ -124,15 +125,16 @@ pub fn apply(records: Vec<Record>, mch: &Value, s: &mut Script) -> Result<Vec<Re
             out.extend(chunk);
             continue;
         };
-        if !mirrored(&list, &id, &op)? {
+        let (at, mirror) = mirrored(&list, &id, &op)?;
+        if !declared && (mirror || at > 0) {
+            return Err(PostError::Refused(format!(
+                "{op}its setup is on the work spindle '{id}', and this post script does not declare subSpindleZ = true: it \
+                 would start the first spindle and mirror no Z - post with a script that does (the Fanuc lathe post does)"
+            )));
+        }
+        if !mirror {
             out.extend(chunk);
             continue;
-        }
-        if !declared {
-            return Err(PostError::Refused(format!(
-                "{op}its setup is on the sub-spindle '{id}', whose Z the post mirrors (z_sense \"post\"), and this post \
-                 script does not declare subSpindleZ = true - post with a script that does (the Fanuc lathe post does)"
-            )));
         }
         let rules = Rules { probing: false, helix: true, lathe: true, cause: "a sub-spindle Z that the post mirrors" };
         let mut chunk = translate_rules(chunk, Flip { x: false, y: false, z: true }, rules)
