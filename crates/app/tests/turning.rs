@@ -72,6 +72,8 @@ mod turning_thread_groove;
 mod turning_thread_helical;
 #[path = "turning/transfer.rs"]
 mod turning_transfer;
+#[path = "turning/transfer_speed.rs"]
+mod turning_transfer_speed;
 #[path = "turning/transfer_cut.rs"]
 mod turning_transfer_cut;
 #[path = "turning/transfer_carry.rs"]

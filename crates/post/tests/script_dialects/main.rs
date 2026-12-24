@@ -48,6 +48,7 @@ mod lathe_gcode_system;
 mod lathe_live_feed_cap;
 mod lathe_post_refusals;
 mod lathe_spindle_direction_change; // #8549: a change of direction inside an open section is refused
+mod lathe_sub_ceiling;
 mod lathe_sub_mirror;
 mod lathe_sub_spindle;
 mod linuxcnc_manual_load; // #7144: a hand-loaded tool gets stops, never M6
