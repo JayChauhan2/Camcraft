@@ -168,8 +168,20 @@ pub fn post_per_op_for_post_with_options(
     cps: &str,
     extra: Option<&BTreeMap<String, OptionValue>>,
 ) -> Result<Vec<PostedFile>, String> {
+    Ok(per_op_for_post(world, dir, program, post, cps, extra)?)
+}
+
+/// [`post_per_op_for_post_with_options`] with the findings of a refusal (#5859).
+pub(super) fn per_op_for_post(
+    world: &World,
+    dir: &Path,
+    program: &str,
+    post: &PostRef,
+    cps: &str,
+    extra: Option<&BTreeMap<String, OptionValue>>,
+) -> Result<Vec<PostedFile>, Refusal> {
     let script = |_: &str| Some((Some(super::post_ref_label(post)), cps.to_owned()));
-    Ok(post_per_op_with(world, (dir, PerOpMode::Write), program, ScriptPost::Explicit(post), extra, script)?)
+    post_per_op_with(world, (dir, PerOpMode::Write), program, ScriptPost::Explicit(post), extra, script)
 }
 
 /// The per-op post with each op's script chosen by its effective setup
@@ -191,7 +203,7 @@ fn post_per_op_with(
     // #8435: validate stream inputs before the gate, but build each
     // operation's record stream only after the gate passes so all
     // operations' streams are never held during stock simulation.
-    let prepared = prepare_streams(world, true)?;
+    let prepared = prepare_streams(world, true).map_err(|why| Refusal::of_walk(world, why))?;
     let units = prepared.units();
     // #3012: a by-part pattern folder posts an operation in several
     // sections; one file per operation cannot hold that order.
@@ -255,7 +267,7 @@ fn post_per_op_with(
     }));
     report.add_first(crate::posting::GateProblemKind::PostServes, unserved);
     if !report.problems.is_empty() {
-        return Err(format!("post blocked - {}", report.problems.join("; ")).into());
+        return Err(Refusal::by_gate("post blocked", &report));
     }
     // #5769: each op's first traverse is judged in the order of the
     // script that writes its file. Build and drop one stream per op.
@@ -290,7 +302,7 @@ fn post_per_op_with(
         let out = engine::run_program_with(&cps, &mch, &records, &options, &id)
             .map_err(|e| format!("{name}: post engine: {}", e.shown()))?;
         if out.swallowed > 0 {
-            return Err(crate::post_refusal_groups::block_swallowed(name, &out).into());
+            return Err(Refusal::by_swallowed(name, &out));
         }
         if !out.warnings.is_empty() {
             return Err(Refusal::by_warnings(name, &out, String::new()));
