@@ -19,8 +19,9 @@ use flecs_ecs::prelude::World;
 
 use super::{Finding, Hang, Level, NOT_KNOWN, Steel, finding, has_seat, other, unless_seen};
 use crate::accessory::{Accessory, chuck::Grip};
-use crate::geometry::{Point3, StockShape};
+use crate::geometry::Point3;
 use crate::held_stock::TOL;
+use crate::stock::StockShape;
 use crate::transfer_carry::{self, Grab};
 use crate::{active_program, model, setup};
 
