@@ -114,7 +114,7 @@ fn the_gate_names_a_blade_move_past_the_cut_while_both_spindles_grip() {
     assert_eq!(named(&world), 0, "the cut as generated");
     let mut cached = cache(&world, "T1");
     let grip = cached.path.moves.iter().position(|m| m.kind == MoveKind::Feed).expect("the first rung");
-    let mut stray = cached.path.moves[grip].clone();
+    let mut stray = cached.path.moves[grip];
     (stray.kind, stray.feed, stray.to.z) = (MoveKind::Rapid, None, 18.5);
     cached.path.moves.insert(grip + 1, stray);
     model::find_by_name(&world, "T1").expect("op").entity_view(&world).set(cached);
