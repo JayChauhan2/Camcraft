@@ -96,7 +96,7 @@ fn checked(world: &World, dest: Option<&Path>, extra: Option<&BTreeMap<String, O
     if let Some(dest) = dest {
         job_name(dest)?;
     }
-    let ops = super::program_ops(world)?;
+    let ops = super::program_ops(world).map_err(|why| Refusal::of_walk(world, why))?;
     if !(1..=MAX_PUNCH_WORKS).contains(&ops.len()) {
         return Err(format!("An Agie Wire EDM job requires one active Wire Contour operation, 2 to {MAX_PUNCH_WORKS} for a group of captured punches, or two for the openings of one die plate").into());
     }
@@ -145,7 +145,7 @@ fn checked(world: &World, dest: Option<&Path>, extra: Option<&BTreeMap<String, O
     // Use the ordinary post's current operation order, freshness, warning
     // records, setup laws and verification. The wire centres in the stream
     // are only verification evidence; the writer receives the nominal ring.
-    for (op_name, records) in super::op_streams_by(world, false)? {
+    for (op_name, records) in super::op_streams_by(world, false).map_err(|why| Refusal::of_walk(world, why))? {
         for record in records {
             if let cnc::Record::Warn { text, info } = record {
                 let reason = format!("Agie Wire EDM post blocked - {op_name}: {text}");

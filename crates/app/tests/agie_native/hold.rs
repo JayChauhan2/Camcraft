@@ -56,6 +56,47 @@ fn a_group_with_mixed_wire_conditions_reads_failed_in_the_words_of_the_post() {
     assert_eq!(hold, real, "the hold gives the refusal of the real post");
 }
 
+/// #8693: the Agie door gives a missing-setup refusal as data too, like the
+/// other doors (#8081): the CLI script lane prints the finding beside the text.
+#[test]
+fn a_missing_setup_refuses_an_agie_job_with_its_finding() {
+    use serde_json::{json, Value};
+    let script = include_str!("../../../../examples/agie/punch.camscript");
+    let tail = script.find("cam.post(").expect("the example posts last");
+    let save = format!("{}cam.save(\"gone.camproj\");\n", &script[..tail]);
+    let temp = tempfile::tempdir().expect("temp dir");
+    let out = super::quality::run(
+        temp.path(),
+        "punch.camscript",
+        &save,
+        &[("punch.obj", include_str!("../../../../examples/agie/punch.obj"))],
+    );
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+    let mut doc: Value = serde_json::from_str(
+        &std::fs::read_to_string(temp.path().join("gone.camproj")).expect("saved"),
+    )
+    .expect("JSON");
+    let rows = doc["entities"].as_array_mut().expect("entities");
+    rows.iter_mut()
+        .find(|e| e["name"] == "Punch1")
+        .expect("the operation")["operation"]["setup"] = json!("Gone");
+    std::fs::write(temp.path().join("gone.camproj"), doc.to_string()).expect("write");
+
+    let post = "cam.load(\"gone.camproj\");\ncam.post({to: \"GONE40\", cps: \"Agie Wire EDM (AgieVision)\", options: {separationLengthMm: 1.0}});\n";
+    let out = super::quality::run(temp.path(), "post-gone.camscript", post, &[]);
+    assert_eq!(out.status.code(), Some(1), "refused: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(!temp.path().join("GONE40").exists(), "nothing written");
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let got: Value = serde_json::from_str(text.lines().last().expect("the JSON line")).expect("JSON line");
+    let why = "Punch1: its setup \"Gone\" is not in this document";
+    assert!(got["reason"].as_str().is_some_and(|r| r.contains(why)), "{got}");
+    let gone = got["findings"].as_array().expect("findings").iter().find(|f| f["gate_kind"] == "missing_setup");
+    let gone = gone.unwrap_or_else(|| panic!("{got}"));
+    assert_eq!((&gone["kind"], &gone["blocks_post"]), (&json!("post_gate"), &json!(true)), "{gone}");
+    assert!(gone["message"].as_str().is_some_and(|m| m.starts_with(why)), "{gone}");
+}
+
 /// #5859: a warning that holds the job is data for the clients. The reason
 /// says more than the warning, so the window has no finding to group.
 #[test]
