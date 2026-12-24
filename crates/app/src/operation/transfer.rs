@@ -183,7 +183,7 @@ pub fn problems(world: &World, name: &str, op_setup: Option<&str>, params: &OpPa
 /// suppressed operation posts nothing and does not refuse.
 fn unload_behind(world: &World, name: &str) -> Option<String> {
     let order = crate::setup::operation_order(world);
-    let Some(at) = order.iter().position(|(n, _)| n == name) else { return None };
+    let at = order.iter().position(|(n, _)| n == name)?;
     order[at + 1..].iter().find_map(|(n, e)| {
         crate::model::operation_of(world, e).filter(|o| !o.suppressed)?;
         Some(format!(
