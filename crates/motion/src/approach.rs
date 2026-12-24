@@ -234,6 +234,12 @@ pub struct Approach {
     /// the link as `Clearance`. `false` - every other op - keeps the level
     /// link as stated.
     pub stay_down_closed: bool,
+    /// #7370: the stock top that the stay-down proof reads in place of
+    /// [`Self::stock_top`], laid over by the application where the level
+    /// list starts from a read along the path. Stock beside the path does
+    /// not set a level, but a lead-out may still cut under it, so the link
+    /// keeps the read over the path's whole box. `None`: `stock_top`.
+    pub stay_down_top: Option<f64>,
 }
 
 /// The note prefix of a non-centre-cutting fallback.

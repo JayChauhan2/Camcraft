@@ -49,6 +49,7 @@ impl Approach {
         tool_flute: f64::INFINITY,
         material_top: None,
         stay_down_closed: false,
+        stay_down_top: None,
     };
 
     /// The material's top over the first level (#1559): the top of the

@@ -116,6 +116,11 @@ impl PriorCell {
         self.0.level_top(top, raw, region, super::Z_TOL, doubt)
     }
 
+    /// #7370: the stock under a set of capsules ([`StockAtStart::swept_top`]).
+    pub(super) fn swept_top(&mut self, capsules: &[crate::stock_sim::Capsule]) -> crate::stock_sim::SweptTop {
+        self.0.swept_top(capsules)
+    }
+
     /// A cell whose two grids are already cut - a test reads which of
     /// them a caller takes (#5837, #6260).
     #[cfg(test)]
