@@ -194,6 +194,7 @@ mod tab_bridge;
 mod tab_clear;
 mod tab_leads;
 mod tab_kerf;
+mod tab_round;
 mod sketch_trace;
 mod slots;
 mod slot_band;

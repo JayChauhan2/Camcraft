@@ -151,7 +151,7 @@ pub(super) fn plan_window_avoid(
         return None;
     }
     let mut walk = safe_walk(&poly, p, legal_cut, ko_cut);
-    if p.blend_turns {
+    if super::tab_round::each_cut(p) {
         let (filleted, t) = fillet_corners(&walk, poly[0], p.tool_diameter * 0.5, p.tolerance, legal_cut);
         if segs_clear_of(poly[0], &filleted, ko_cut) {
             walk = filleted;
@@ -216,7 +216,7 @@ pub(super) fn push_open_piece(
 
     for sub in sub_pieces {
         let mut walk = safe_walk(&sub, p, legal_cut, ko_cut);
-        if p.blend_turns {
+        if super::tab_round::each_cut(p) {
             let (filleted, t) = fillet_corners(&walk, sub[0], p.tool_diameter * 0.5, p.tolerance, legal_cut);
             if segs_clear_of(sub[0], &filleted, ko_cut) {
                 walk = filleted;
