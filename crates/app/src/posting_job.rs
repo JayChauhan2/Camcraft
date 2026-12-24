@@ -61,7 +61,7 @@ pub enum InWindow {
 pub fn in_window(world: &World, request: &PostRequest) -> Option<InWindow> {
     match request {
         PostRequest::Program(_) => {
-            if mounts::refuse_per_op(world, "one file per mount").and_then(|()| preview::option_conflicts(world)).is_err() {
+            if mounts::refuse_per_op(world, "one file per mount").is_err() || preview::option_conflicts(world).is_err() {
                 return Some(InWindow::Refuses);
             }
             hold::agie_one_mount(world).then(|| InWindow::Because("an Agie Wire EDM job".into()))
@@ -77,7 +77,7 @@ pub fn in_window(world: &World, request: &PostRequest) -> Option<InWindow> {
 pub fn early_refusal(world: &World, request: &PostRequest) -> Option<String> {
     match request {
         PostRequest::Program(_) => {
-            mounts::refuse_per_op(world, "one file per mount").and_then(|()| preview::option_conflicts(world)).err()
+            mounts::refuse_per_op(world, "one file per mount").and_then(|()| Ok(preview::option_conflicts(world)?)).err()
         }
         PostRequest::PerOp { dir, program } if !dir.is_dir() => {
             per_op_by_setup(world, dir, program, None, PerOpMode::Check).err().map(Into::into)
