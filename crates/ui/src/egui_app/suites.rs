@@ -50,6 +50,8 @@ pub(crate) mod after_op_tests;
 pub(crate) mod program_info_tests;
 #[path = "post_script_text_escape_tests.rs"]
 pub(crate) mod post_script_text_escape_tests;
+#[path = "post_dialog/reload_tests.rs"]
+mod post_dialog_reload_tests;
 #[path = "post_dialog_tests.rs"]
 pub(crate) mod post_dialog_tests;
 #[path = "post_dialog_overflow_tests.rs"]
@@ -128,3 +130,7 @@ pub(crate) mod gate_route_tests;
 pub(crate) mod sinker_pass_tests;
 #[path = "predrilled_page_tests.rs"]
 pub(crate) mod predrilled_page_tests;
+#[path = "rest_adaptive_tests.rs"]
+pub(crate) mod rest_adaptive_tests;
+#[path = "key_owner_tests.rs"]
+pub(crate) mod key_owner_tests;

@@ -1097,7 +1097,10 @@ dependencies = [
  "camcraft-gcode",
  "camcraft-post",
  "camcraft-sim",
+ "eframe",
+ "egui",
  "tracing-subscriber",
+ "winit",
 ]
 
 [[package]]
@@ -1117,6 +1120,7 @@ version = "0.33.0"
 dependencies = [
  "camcraft-app",
  "camcraft-gpu",
+ "camcraft-i18n",
  "camcraft-ui-kit",
  "chrono",
  "eframe",

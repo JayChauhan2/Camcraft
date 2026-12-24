@@ -34,6 +34,7 @@ pub mod export_files;
 pub mod document_copy;
 pub mod fixture;
 pub use camcraft_post::kinematics::turning_chain as fixture_chain;
+pub mod fixture_clearance;
 // #744: editable spun & extruded fixture profiles + DXF/STEP integration.
 pub mod fixture_profile;
 // #339 slice 6: the user fixture library file.
@@ -45,6 +46,9 @@ pub mod step_source;
 pub mod modeled_threads;
 pub mod thread_holes;
 pub mod detect_threads_cmd;
+pub mod thread_callouts;
+pub mod thread_callouts_cmd;
+pub mod thread_callout_ops;
 pub mod model_source;
 pub mod fixture_carried;
 // #561: locate the part in a fixture (or the fixture on the part) by mates.
@@ -54,6 +58,10 @@ pub mod fixture_locate;
 pub mod fixture_struck;
 pub mod fixture_turning;
 pub mod fixture_view;
+// #8305: the machined stock that a fit stands on, and the vise on it.
+pub mod held_stock;
+pub mod vise_grip;
+pub mod seat_check;
 pub mod vise;
 pub mod vise_fit;
 pub mod accessory;
@@ -103,6 +111,7 @@ pub mod op_time;
 mod op_time_memo;
 pub mod program_time;
 pub mod pick;
+pub use camcraft_post::data_dir;
 pub use camcraft_post::post;
 pub mod path_sig;
 pub mod posting;
@@ -235,6 +244,8 @@ pub mod part_in_spindle;
 pub mod setup_sheet;
 // #320: a setup's stock source - its own, or what the setup before leaves.
 pub mod setup_stock;
+// #8438: the box a stock corner is read from (material left, not the raw block).
+pub mod stock_corner;
 // #8078: an own stock that is a copy, and that its source stock outgrew.
 pub mod setup_stock_copy;
 // #406: the incoming stock's sheet for the viewport.

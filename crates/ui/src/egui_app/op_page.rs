@@ -186,6 +186,7 @@ pub(super) fn operation_page(ui: &mut Ui, state: &mut State, name: &str, pal: &T
             // #3325: the closed-loop kinds type the loop cut first and last.
             super::start_exit_rows::closed_loop_groups(ui, u, &mut state.op_ui.params);
             super::offset_pick_rows::offset_groups(ui, u, &mut state.op_ui.params);
+            super::offset_pick_rows::circular_groups(ui, u, &mut state.op_ui.params);
             super::start_exit_rows::not_taken_groups(ui, kind);
             // #3331: a turning kind's picks, typed in the lathe (Z, X) plane.
             super::turning_start_exit_rows::meridian_groups(ui, state.units(), &mut state.op_ui.params);
@@ -298,7 +299,7 @@ fn status(ui: &mut Ui, state: &mut State, target: &str) {
 /// Migration warning banner for un-carriable parameters dropped on open (#1517).
 pub(super) fn needs_review_banner(ui: &mut Ui, state: &mut State, target: &str) {
     let notes = model::find_by_name(&state.world, target)
-        .map(|e| model::operation_meta_of(&state.world, &e).needs_review)
+        .map(|e| camcraft_app::commands::turn_places::review_notes(&state.world, &e))
         .unwrap_or_default();
     if notes.is_empty() {
         return;

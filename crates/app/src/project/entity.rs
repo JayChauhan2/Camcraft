@@ -297,9 +297,9 @@ pub struct SetupDto {
     /// must refuse the file rather than drop the key and post in name order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<u32>,
-    /// #4599: the work spindle the setup runs on, v110 (conditional: a
+    /// #4599: the work spindle the setup runs on, v113 (conditional: a
     /// file that states one, or that holds a Transfer operation, says
-    /// 110). Absent - every older file - runs on the first work spindle.
+    /// 113). Absent - every older file - runs on the first work spindle.
     /// An old reader must refuse the file rather than drop the key and
     /// post a sub-spindle setup on the main spindle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -372,9 +372,7 @@ pub struct FixtureDto {
     /// note, never a failed load (#812, `fixture_keys`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vise: Option<serde_json::Value>,
-    /// A fixture plate's grid (#819); absent - not a plate. Kept as raw
-    /// JSON so a key this build can't read is dropped and logged on
-    /// load, never a failed load (#812).
+    /// A fixture plate's grid (#819); absent - not a plate. Same lenient read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plate: Option<serde_json::Value>,
     /// Where this fixture stands on a plate (#819); same lenient read.
@@ -383,13 +381,15 @@ pub struct FixtureDto {
     /// A mod-vise jaw block's parameters (#820); same lenient read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mod_jaw: Option<serde_json::Value>,
-    /// A built-in accessory's kind and dimensions (#789); absent - not
-    /// one. Same lenient read.
+    /// A built-in accessory's kind and dimensions (#789). Same lenient read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accessory: Option<serde_json::Value>,
     /// Editable 2D profile (spun / extruded, #744); same lenient read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<serde_json::Value>,
+    /// #8305: the word that the part hangs in the jaws; an older build ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hangs: Option<serde_json::Value>,
 }
 
 /// An operation as files hold it: definition, the stamp the last generate
@@ -405,10 +405,14 @@ pub struct OperationDto {
     /// Position within the setup; absent preserves legacy name order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub order: Option<u32>,
-    /// Un-carriable parameters dropped on a version migration (#1517);
-    /// non-empty blocks posting until reviewed and cleared.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub needs_review: Vec<String>,
+    /// Un-carriable parameters dropped on a migration (#1517): non-empty blocks posting until reviewed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub needs_review: Vec<String>,
+    /// #8412: the stored places follow the part of a turned setup. Absent in a file of an older version.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub places_follow: bool,
+    /// True when created by the setup's "Probe work offset" toggle (#6645, v110);
+    /// absent reads false so existing projects keep user probes distinct.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub setup_work_offset_probe: bool,
     pub tool: String,
     pub src: SrcDto,
     pub params: ParamsDto,

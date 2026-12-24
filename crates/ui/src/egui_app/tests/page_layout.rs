@@ -178,7 +178,7 @@ fn layout_shell_light() {
 fn layout_page_stock() {
     let _g = snapshot_guard();
     let mut h = page(UiTarget::Stock);
-    assert_page_layout(&h, "Stock", &["Shape", "Size", "Position and rotation", "Stock axis", "Fit to models", "Profiles", "Add text…", "Quick op", "Add quick op"]);
+    assert_page_layout(&h, "Stock", &["Shape", "Size", "Material", "Position and rotation", "Stock axis", "Fit to models", "Profiles", "Add text…", "Quick op", "Add quick op"]);
     // #8276: "Apply" sits in the footer beside Close.
     assert_page_reachable(&mut h, "Stock", &["Fit to models", "Apply", "Close", "Add text…", "Add quick op"]);
 }
@@ -193,9 +193,9 @@ fn layout_page_wcs() {
     for label in ["Pick origin", "Pick X axis", "Pick Y axis", "Pick Z axis", "Clear"] {
         assert!(h.query_by_label(label).is_some(), "WCS feature table has {label}");
     }
-    assert_page_layout(&h, "WCS", &["Turn X+", "Turn X-", "Level", "Bottom", "Pick markers in viewport", "NW", "SW"]);
+    assert_page_layout(&h, "WCS", &["Turn X+", "Turn X-", "Level", "Bottom", "Pick markers in viewport", "NW", "SW", "Work offset", "Probe work offset"]);
     // #870: the one "Set origin" sits in the footer; it and the grid stay reachable.
-    assert_page_reachable(&mut h, "WCS", &["Set origin", "Pick origin", "SW"]);
+    assert_page_reachable(&mut h, "WCS", &["Set origin", "Pick origin", "SW", "Probe work offset"]);
 }
 
 #[test]

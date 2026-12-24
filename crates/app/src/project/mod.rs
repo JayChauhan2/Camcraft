@@ -141,6 +141,8 @@ mod params;
 pub use params::*;
 mod pass_start_dto;
 pub use pass_start_dto::PassStartDto;
+mod rotary_lead_dto;
+pub use rotary_lead_dto::RotaryLeadDto;
 mod path_picks_dto;
 pub use path_picks_dto::{migrate_legacy_patch, PathPickDto, PathPicksDto};
 mod entity;
@@ -153,6 +155,9 @@ mod source_faces_dto;
 mod brep_faces_dto;
 // #6374: the modeled threads of a STEP model (no version step).
 mod modeled_threads_dto;
+// #6374: the threads that were replaced with a bore (v109).
+mod thread_callouts_dto;
+pub use thread_callouts_dto::THREAD_CALLOUT_PROJECT_VERSION;
 // #1339: who vouched for a mesh of unknown fidelity.
 mod vouch_dto;
 pub use vouch_dto::VouchDto;
@@ -182,9 +187,12 @@ pub use thread_dto::{
 mod touch_dto;
 pub use touch_dto::ProbeTouchDto;
 mod params_impl;
-// #6509: the Trace's edge-follow record and its v98 step.
+// #6509: the Trace's edge-follow record and its v100 step.
 mod edge_follow_dto;
 pub use edge_follow_dto::EDGE_FOLLOW_PROJECT_VERSION;
+// #6645: setup-managed Probe work offset conditional v110 step.
+mod setup_probe_wire;
+pub use setup_probe_wire::SETUP_PROBE_PROJECT_VERSION;
 // #108: the Probe operation's file mirror.
 mod probe_dto;
 pub use probe_dto::*;
@@ -303,7 +311,7 @@ pub use setup_options_dto::SetupPostOptionsDto;
 // #316: setup links (v56), checked before any world write.
 mod setup_links;
 mod part_in_spindle_wire;
-// #4599: the conditional v110 step of the sub-spindle keys.
+// #4599: the conditional v113 step of the sub-spindle keys.
 mod sub_spindle_wire;
 // #368: a tool's modelled body on file (v57).
 mod tool_body_wire;

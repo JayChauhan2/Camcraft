@@ -12,10 +12,10 @@ use super::arcs::push_segs;
 use super::contour::{ContourParams, Lead, PreparedBand};
 use super::contour_avoid_clip::{Clip, clip_polyline, legal_regions, segs_clear_of};
 pub(super) use super::contour_avoid_piece::AvoidSink;
-use super::contour_avoid_piece::{check_pick_clear, plan_window_avoid, push_open_piece, rotate_clear_start};
+use super::contour_avoid_piece::{check_pick_clear, plan_window_avoid, push_open_piece, rotate_clear_start, tabbed_pieces};
 use super::contour_comp::{self, SpanCtx};
 use super::contour_depth::Ladder;
-use super::contour_entry::{Engage, crosses, flatten, say, seam_leads, wall_arc, wall_arc_top};
+use super::contour_entry::{Engage, OpenedArc, crosses, flatten, say, seam_leads, wall_arc_to, wall_arc_top};
 use super::contour_link::{Stay, at_level_seam, plan_links, push_stay, ring_entry, ring_link, tab_window_dive, wall_arc_hop};
 use super::contour_peck::uncut_floor;
 use super::contour_start;
@@ -55,14 +55,16 @@ pub(super) fn emit_band_avoid(
     let mut last_leads: Vec<Vec<Point2>> = Vec::new();
     let mut prior_at_z: (f64, Vec<Vec<Point2>>) = (f64::NAN, Vec::new());
     let mut unclipped_last: Vec<bool> = vec![false; band.loops.len()];
+    let mut last_arc: Vec<Option<OpenedArc>> = vec![None; band.loops.len()];
 
+    let mut whole = super::tab_leads::CutLeads::default();
     let is_tabbed = |z: f64| p.tab_count > 0 && z < p.bottom_z + p.tab_height;
     let tab_levels: Vec<Vec<u64>> = (0..band.loops.len())
         .map(|li| lad.ring(li).iter().filter(|&&z| is_tabbed(z)).map(|z| z.to_bits()).collect())
         .collect();
     let legal_base_only = Legal { region: base_legal, inside, air_left: Some(p.climb) };
     let mut fits = fit_loops(&band.loops, &tab_levels, pick, p, &legal_base_only);
-    let (sched, stay) = plan_links(p, lad, &band.plan, &mut sink.lead_notes);
+    let (sched, stay) = plan_links(p, lad, &super::tab_round::plan(band, p, &legal_base_only), &mut sink.lead_notes);
     crate::progress::expect(sched.len()); // #6956: one progress step per ring of each level
 
     for (si, &(z, li)) in sched.iter().enumerate() {
@@ -89,7 +91,8 @@ pub(super) fn emit_band_avoid(
         let center_avoid = if ko_entry.is_empty() { band.center.clone() } else { band.center.difference(&ko_entry)? };
         let cert_avoid = Cert::Region(&center_avoid);
 
-        let pts: Vec<Point2> = super::ring::walked(l.points(), p.climb == inside, inside);
+        let (pts, rounded) = super::tab_round::ring(super::ring::walked(l.points(), p.climb == inside, inside), p, &legal_base_only);
+        sink.tally.add(rounded);
         let picked = pick.filter(|&(pi, _)| pi == li).map(|(_, q)| q);
         let exit_q = exit.filter(|&(ei, _)| ei == li).map(|(_, q)| q);
         check_pick_clear(picked, exit_q, &pts, &ko_cut, &ko_entry, avoid)?;
@@ -117,6 +120,13 @@ pub(super) fn emit_band_avoid(
                 }
                 sink.clipped_any = true;
                 unclipped_last[li] = false;
+                let pieces = if tabbed {
+                    let ring = Ring::new(contour_start::seat(pts, picked, true, false, p, &legal_entry, &mut sink.lead_notes));
+                    let keeps = cached(&mut fits, li, || fit_tabs(&ring, p, picked.is_some(), &legal_entry), &mut sink.lead_notes);
+                    tabbed_pieces(&ring, &keeps, &ko_cut)
+                } else {
+                    pieces
+                };
                 for piece in pieces {
                     push_open_piece(
                         b, &piece, z, hop_z, inside, tabbed, rzi == 0, p, band, &legal_cut, &legal_entry,
@@ -197,7 +207,7 @@ pub(super) fn emit_band_avoid(
                 }
             }
             // #7117: the fit measured the tabs without the leads a ride drops; here the hop links the cuts.
-            let (poly, walk, entry, mut lead, mut lead_off) = super::tab_bridge::ride_leads(window, k, keeps.len());
+            let (poly, walk, entry, mut lead, mut lead_off) = whole.leads(li, rzi.checked_sub(1).and_then(|i| rz.get(i)).copied(), window, (k, keeps.len()), (tabbed, rz.first().is_some_and(|&t| is_tabbed(t))), &mut sink.lead_notes);
             if prog.is_some() && !segs_clear_of(entry, &lead, &ko_cut) {
                 return Err(contour_comp::refused_as(
                     p,
@@ -291,7 +301,7 @@ pub(super) fn emit_band_avoid(
             let try_arc = (wall_arc_on || keep_arc && !kept) && !tabbed && p.lead != Lead::None;
             if try_arc {
                 let first = lead.first().or(walk.first());
-                match wall_arc(b, &eng, e2, z, arc_top, hop_z, first) {
+                match wall_arc_to(b, &eng, &mut last_arc[li], e2, z, arc_top, rzi, hop_z, first) {
                     Ok(()) => arced = true,
                     // #6254: named, as `contour::emit_band` names it.
                     Err(why) => say(
@@ -323,9 +333,10 @@ pub(super) fn emit_band_avoid(
                         tabbed,
                         lead_top,
                         uncut: uncut_floor(p, rz, rzi),
+                        rzi,
                         traverse: ring_in.as_ref().map(|r| r.plane),
                     };
-                    if let Some(d) = engage_level(b, &eng, &step, &lead, &walk, &mut sink.said) {
+                    if let Some(d) = engage_level(b, &eng, &step, &lead, &walk, &mut sink.said, &mut last_arc[li]) {
                         if dives.0.to_bits() != z.to_bits() {
                             dives = (z, Vec::new());
                         }
@@ -336,6 +347,7 @@ pub(super) fn emit_band_avoid(
                 }
             }
             sink.first_entry = false;
+            whole.cut(li, z, poly[0], e2, &lead); // #8369: the level below may cut it too
             let at = b.at();
             let lead_at = b.moves_len();
             if at.x == e2.x && at.y == e2.y && at.z > z {

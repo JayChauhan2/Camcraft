@@ -10,7 +10,7 @@ pub mod angles;
 pub mod batch;
 mod history_read;
 mod history_undo;
-pub mod builtin_vise;
+pub mod builtin_vise; pub mod seat_fixture; // #8305
 pub mod cutting_data;
 pub mod delete_entity;
 pub mod duplicate_model;
@@ -67,10 +67,12 @@ pub mod stock_source_only;
 pub mod stock_material;
 pub mod setup;
 pub mod setup_delete;
-// #196: a setup's picked program offset.
+pub mod turn_places;
 pub mod setup_align;
 mod align_stock;
-pub mod setup_wcs;
+pub mod setup_wcs; // #196: a setup's picked program offset.
+// #6645: toggle a setup's leading Probe work-offset operation.
+pub mod setup_probe;
 // #343: a setup's own machine and post.
 pub mod setup_mount;
 pub mod setup_post_options;
@@ -143,7 +145,7 @@ pub use accessory::{AccessoryPlacement, InsertAccessory, SetAccessory};
 pub use angles::{about_axis, from_euler_degrees};
 pub use batch::BatchCommand;
 pub use history_read::Revision;
-pub use builtin_vise::{InsertVise, SetVise, VisePlacement};
+pub use {builtin_vise::{InsertVise, SetVise, VisePlacement}, seat_fixture::{ConfirmHang, SeatFixture}};
 pub use cutting_data::{ApplyCuttingData, SetWorkMaterial};
 pub use delete_entity::DeleteEntity;
 pub use duplicate_model::DuplicateModel;
@@ -206,6 +208,7 @@ pub use stock_material::SetStockMaterial;
 pub use setup::{ActivateSetup, CreateSetup, DeleteSetup, SetOperationSetup};
 pub use setup_align::AlignPartToSetup;
 pub use setup_wcs::SetSetupWorkOffset;
+pub use setup_probe::SetSetupProbeWorkOffset;
 pub use setup_mount::{SetSetupMachine, SetSetupPost};
 pub use setup_post_options::SetSetupPostOptions;
 pub use setup_nose::SetSetupNoseToAxis;

@@ -94,12 +94,12 @@ existing rotary chain. It adds no parallel turning system.
   the work offset.
 - Each change is an undoable command with its MCP tool. A command refuses an operation that names a spindle or channel
   the machine lacks, and the gate refuses it again after a machine change.
-- **Conditional version step (v110).** A project file that states a setup's `spindle` or holds a Transfer operation
-  (with or without its `part_off` cut) says v110; every other file keeps the version it would write without them
-  (`PROJECT_VERSION`, v88 since #4627). Older readers refuse a v110 file by its version, so none can drop the key and
-  post a sub-spindle setup on the main spindle, or drop the hand-off. This build reads a v110 file as the
+- **Conditional version step (v113).** A project file that states a setup's `spindle` or holds a Transfer operation
+  (with or without its `part_off` cut) says v113; every other file keeps the version it would write without them
+  (`PROJECT_VERSION`, v88 since #4627). Older readers refuse a v113 file by its version, so none can drop the key and
+  post a sub-spindle setup on the main spindle, or drop the hand-off. This build reads a v113 file as the
   `PROJECT_VERSION` shape plus these keys (and any v86, v89, v90, v91, v93, v94, v95, v96, v97, v98, v99, v100, v101,
-  v103, v104 or v108 records it holds). The step was first an unconditional v85; #3194 then made v85
+  v103, v104, v108, v109 or v110 records it holds). The step was first an unconditional v85; #3194 then made v85
   unconditional and #3406 took v86, so the step moved to v87 and became conditional like #3406's; #3490 then made
   v87 the unconditional rung, so the step moved to v88; #4627 then made v88 the unconditional rung, so the step moved
   to v89; main's conditional steps v89 (#3592, trunnion mount), v90 (#4303, contour finish) and v91 (#4596, model
@@ -113,7 +113,9 @@ existing rotary chain. It adds no parallel turning system.
   v99 (#6132), v100 (#6509) and v101 (#5172) then took or passed those numbers. Main gave v102 to #7127 (the
   manual-load tool), v103 to #6137 (the maximum chip load), v104 to #7882 (the contour tab) and v108 to #4095 (the
   deep-hole peck), and the open #8037 records v109 (the thread callout), so the step moved to v110, above all of
-  them in any merge order (test `a_spindle_file_that_also_holds_a_manual_load_says_the_sub_spindle_step`).
+  them in any merge order (test `a_spindle_file_that_also_holds_a_manual_load_says_the_sub_spindle_step`). Main then
+  gave v109 to #6374 (the replaced thread) and v110 to #6645 (the setup probe), and the open #7478 and #5626 state
+  v111 and v112, so the step moved to v113.
   Compile-time assertions keep it above
   `PROJECT_VERSION` and every other conditional step.
 
@@ -682,3 +684,21 @@ real document asks for the slit-grip-sever flow, it gets its own issue and the p
 (`crates/app/tests/turning/transfer_part_ahead.rs`): the door refuses the pair by name.
 The pin failed as "<accepted>" against the tree before the fix (the run of 2026-12-23),
 which is the run that showed the wrong output.
+
+## 21. A transfer's section is checked with the post's plan (refresh of #7357, #8435)
+
+**Chosen:** main split the post loop: `streams::prepare` checks each section before the gate
+simulates and keeps no records, and `build_unit` makes the records after it. The hand-off
+(`posting_transfer.rs`) stands in the build. `prepare` also makes the records of a Transfer's
+section one time and drops them, so each refusal of the hand-off comes before the gate and in
+the gate report (`judge_plan`, #8551).
+
+**Why:** the hand-off refuses a blade move past the cut while both spindles grip, and only the
+section's records show that move. With the hand-off in the build only, the gate would pass a
+program that the post then refuses. A Transfer's section has few moves, so the memory gain of
+#8435 stays; a Wire Contour is checked the same way.
+
+**Dropped:** a second copy of the hand-off's checks for `prepare`. Two copies can disagree.
+
+**Pinned by** `the_gate_names_a_blade_move_past_the_cut_while_both_spindles_grip`
+(`crates/app/tests/turning/transfer_cut.rs`).

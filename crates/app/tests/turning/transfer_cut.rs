@@ -104,6 +104,25 @@ fn the_transfer_record_comes_before_the_cut() {
     assert_eq!(moves(&records), moves(&part_records));
 }
 
+/// The refresh of #7357: the hand-off's own refusal is in the program gate, which reads the
+/// post's plan before it simulates, so the gate never passes a program that the post refuses.
+#[test]
+fn the_gate_names_a_blade_move_past_the_cut_while_both_spindles_grip() {
+    const WHY: &str = "while the receiving spindle grips the part";
+    let (world, _h) = one_op("T1", OpParams::Transfer(with_cut()));
+    let named = |w: &World| camcraft_app::posting::verification_gate(w).iter().filter(|p| p.contains(WHY)).count();
+    assert_eq!(named(&world), 0, "the cut as generated");
+    let mut cached = cache(&world, "T1");
+    let grip = cached.path.moves.iter().position(|m| m.kind == MoveKind::Feed).expect("the first rung");
+    let mut stray = cached.path.moves[grip].clone();
+    (stray.kind, stray.feed, stray.to.z) = (MoveKind::Rapid, None, 18.5);
+    cached.path.moves.insert(grip + 1, stray);
+    model::find_by_name(&world, "T1").expect("op").entity_view(&world).set(cached);
+    assert_eq!(named(&world), 1, "{:?}", camcraft_app::posting::verification_gate(&world));
+    let err = camcraft_app::posting::stream_records(&world).expect_err("the streams refuse it too");
+    assert!(err.contains("T1") && err.contains(WHY), "{err}");
+}
+
 #[test]
 fn a_bad_cut_number_is_refused_by_name() {
     let (world, _h) = two_stage_world();

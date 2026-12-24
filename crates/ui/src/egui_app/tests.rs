@@ -112,6 +112,7 @@ mod pane_fold;
 mod operation_state; mod adaptive_fallback_notes;
 mod fold_card;
 mod fold_shots;
+mod rest_adaptive_shots;
 mod tool_shape_shots;
 mod issues_shots;
 mod double_click_pick;
@@ -157,12 +158,14 @@ mod nav_keys;
 mod structural;
 // #2772 parts 1-2 (PR #3674 item 5): the stated rotation axis group.
 mod rotary_stated_axis;
+// #7479: the rotary twins' Lead in / Lead out tab.
+mod rotary_lead_tab;
 // #2827: the Rotary Flow band's Passes tab - axis group, band rows, guide hint.
 mod rotary_flow_page;
+// #8249: the one "keep the cut off the tool's tip" choice (tilt or shift).
+mod off_tip_page;
 // #8163: every Cusp height hint states the cusp as approximate.
 mod cusp_hints;
-// #7342: Rotary Flow's lean or shift - each disables the other.
-mod rotary_flow_lean_page;
 // #6463: the Rotary Guided page - rows, window, two guides, generate.
 mod rotary_guided_page;
 // #7409: the rotary ball kinds' Stock to leave row - draw, apply, undo.
@@ -464,6 +467,7 @@ mod menu_shots;
 mod menu_acts;
 // #5232: the kit's application bar, its document tab and quick actions.
 mod app_bar;
+mod app_bar_caption;
 mod app_bar_documents;
 // #1946: native AI chat dock panel, worker, Inbox::channel MCP dispatch, and offline UI tests.
 mod ai_chat;
@@ -1265,7 +1269,8 @@ fn every_field_lives_on_exactly_one_section() {
                     vec!["Clearance Z", "Levels", "Top Z", "Bottom Z", "Stepdown"],
                 ),
                 // #1512: the load sets the step, so no Stepover row.
-                ("Passes", vec!["Stock to leave", "Optimal load (% of D)"]),
+                // #2884: the rest group rides Passes, as the Pocket's does.
+                ("Passes", vec!["Stock to leave", "Optimal load (% of D)", "Rest machining"]),
                 ("Lead in / Lead out", vec!["Entry", "Level to level", "Between levels", "Between passes"]),
                 ("Feeds", vec!["Feed", "Plunge feed", "Climb milling"]),
             ],
@@ -3016,19 +3021,17 @@ fn tips_match_the_imgui_table() {
 
 // ------------------------------------------------------------- M1.1: units
 
-/// The Units radio on the setup page is the whole lens control: it rides
+/// The Program units choice on the Post page is the whole lens control: it rides
 /// `SetUnits` through the queue (a command, not a field poke), undo puts
 /// the millimeter default back, and a document never changes because of
 /// it - the world's numbers stay exactly as they were.
 #[test]
 fn units_radio_flips_the_lens_and_undo_puts_it_back() {
-    let mut harness = shell_harness();
-    harness.state_mut().state.ui_target = UiTarget::Stock;
-    harness.run();
-    harness.run();
+    // #7696: the unit is not a stock setting; its one place is the Post page.
+    let mut harness = page_layout::page(UiTarget::SetupNode("Setup1".into(), crate::state::SetupPage::Post));
     assert_eq!(harness.state().state.units(), Unit::Millimeters);
 
-    harness.get_by_label("Inches").click();
+    harness.pick_choice("Program units", "Inches");
     harness.run();
     assert_eq!(
         units::of(&harness.state().state.world),
@@ -3039,7 +3042,7 @@ fn units_radio_flips_the_lens_and_undo_puts_it_back() {
     // A second click on the already-shown choice queues nothing: a no-op
     // does not belong in the history (SetUnits validates at construction).
     let before = harness.state().state.history.can_redo();
-    harness.get_by_label("Inches").click();
+    harness.pick_choice("Program units", "Inches");
     harness.run();
     assert_eq!(harness.state().state.history.can_redo(), before, "no-op must be inert");
 
@@ -3073,7 +3076,7 @@ fn inch_mode_drag_keeps_px_parity_and_types_onto_the_lattice() {
     let mut harness = shell_harness();
     harness.state_mut().state.ui_target = UiTarget::Stock;
     harness.run();
-    harness.get_by_label("Inches").click();
+    harness.state_mut().state.pending.push_back(CommandKind::SetUnits(Unit::Inches));
     harness.run();
     assert_eq!(harness.state().state.units(), Unit::Inches);
 
@@ -3197,7 +3200,7 @@ fn the_nav_bar_drives_view_state() {
     set_pos(&mut harness, c + egui::vec2(30.0, 0.0));
     button_at(&mut harness, egui::PointerButton::Primary, c + egui::vec2(30.0, 0.0), false);
     harness.run_steps(2);
-    assert_ne!(harness.state().state.cam.yaw, -0.9, "the orbit must move yaw");
+    assert_ne!(harness.state().state.cam.yaw, crate::view_frame::ISO_YAW, "the orbit must move yaw");
     let p = {
         let h = hud(harness.state());
         h.nav_rect(viewport_hud::Nav::Iso).center()
@@ -3205,8 +3208,8 @@ fn the_nav_bar_drives_view_state() {
     click_viewport(&mut harness, p);
     {
         let sh = harness.state();
-        assert_eq!(sh.state.cam.yaw, -0.9, "Iso is the house yaw, exactly");
-        assert_eq!(sh.state.cam.pitch, 0.5);
+        let iso = (crate::view_frame::ISO_YAW, crate::view_frame::ISO_PITCH);
+        assert_eq!((sh.state.cam.yaw, sh.state.cam.pitch), iso, "Iso is the true isometric, exactly (#7556)");
     }
 
     // Wireframe: the same field the Solids radios own, flipped twice.
@@ -5207,12 +5210,10 @@ fn rename_button_edits_the_browser_label_through_the_command() {
     assert!(model::find_by_name(&state.world, "Contour1").is_some());
 }
 
-/// M13.4: Vertex mode through the real shell - hovering a block corner
-/// lights it (the hover carries the vertex). #7644: a click on the
-/// region kind's page no longer stores the corner: a point bounds no
-/// region, so the command refuses it by name and the source stands.
-/// Stage 2 runs the chip's Set origin on a Deburr - the kind #7644 keeps
-/// a vertex for - which stores the corner and places the WCS there.
+/// M13.4: Vertex mode through the real shell - hovering a block corner lights it (the hover carries the
+/// vertex). #7644: a click on the region kind's page no longer stores the corner: a point bounds no region,
+/// so the command refuses it by name and the source stands. Stage 2 runs the chip's Set origin on a Deburr
+/// (the kind #7644 keeps a vertex for), which stores the corner and places the WCS there.
 #[test]
 fn vertex_mode_hover_lights_a_corner_and_the_click_is_refused() {
     let mut harness = shell_harness();
@@ -5222,7 +5223,9 @@ fn vertex_mode_hover_lights_a_corner_and_the_click_is_refused() {
     assert_eq!(harness.state().state.geo_pick, GeoPick::Vertex);
 
     // The seed block's corner nearest the eye that projects inside the
-    // pane: a convex body's nearest corner is never hidden.
+    // pane: a convex body's nearest corner is never hidden. From the old
+    // house angle: from the true isometric of #7556 the stock's corner is nearest.
+    harness.state_mut().state.cam = crate::viewport::Camera { yaw: -0.9, pitch: 0.5, ..harness.state().state.cam };
     let ([x0, y0], [x1, y1]) = harness.state().state.viewport_rect;
     let (w, hgt) = (x1 - x0, y1 - y0);
     let mvp = harness.state().state.cam.mvp((w / hgt) as f64);
@@ -5325,88 +5328,6 @@ fn vertex_mode_hover_lights_a_corner_and_the_click_is_refused() {
     );
 }
 
-// ------------------------------------------------ M13.5 B: the post offer
-
-/// The Post node's post offer (M13.5 B; on the setup's Post node since
-/// #441): a lathe mounted over a
-/// document holding a mill post gets one warning line naming the
-/// registry's lathe post, never a switch on the mount itself; the
-/// button queues the same `SelectPost` the combo queues, so the post
-/// follows and undo puts the mill post back - at which point the
-/// offer stands again, and a document that already serves its
-/// machine shows no banner at all.
-#[test]
-fn a_lathe_over_a_mill_post_offers_the_lathe_post_and_rides_undo() {
-    use camcraft_app::posting;
-    use camcraft_app::schema::PostRef;
-    let mut harness = shell_harness();
-    // #441: the post group lives on the setup's Post node, not the
-    // Stock page.
-    harness
-        .state_mut()
-        .state
-        .pending
-        .push_back(CommandKind::CreateSetup { name: None, datum_from: None });
-    harness.run_steps(2);
-    crate::actions::target(
-        &mut harness.state_mut().state,
-        UiTarget::SetupNode("Setup1".into(), crate::state::SetupPage::Post),
-    );
-    harness.run();
-    assert!(
-        harness.query_by_label_contains("the current post serves").is_none(),
-        "a mill document with its mill post is served - no offer"
-    );
-    harness
-        .state_mut()
-        .state
-        .pending
-        .push_back(CommandKind::LoadBuiltinMachine("Lathe".to_owned()));
-    harness.run();
-    harness.run();
-    assert_eq!(
-        posting::post_of(&harness.state().state.world),
-        PostRef::Builtin,
-        "the mount never re-points the post by itself"
-    );
-    let line = "the current post serves a mill; switch to Fanuc Lathe?";
-    assert!(
-        harness.query_by_label_contains(line).is_some(),
-        "the offer names the lathe post (status: {})",
-        harness.state().state.status
-    );
-    // Bring the button into the scroll area's view before the press,
-    // as the pane's other deep rows are pressed.
-    harness.get_by_label("Switch post").scroll_to_me();
-    harness.run();
-    harness.get_by_label("Switch post").click();
-    harness.run();
-    harness.run();
-    assert_eq!(
-        posting::post_of(&harness.state().state.world),
-        PostRef::Named("Fanuc Lathe".to_owned()),
-        "the action switches the post through SelectPost (status: {})",
-        harness.state().state.status
-    );
-    assert!(
-        harness.query_by_label_contains("the current post serves").is_none(),
-        "a served machine retires the offer"
-    );
-    harness.state_mut().state.pending.push_back(CommandKind::Undo);
-    harness.run();
-    harness.run();
-    assert_eq!(
-        posting::post_of(&harness.state().state.world),
-        PostRef::Builtin,
-        "undo restores the mill post (status: {})",
-        harness.state().state.status
-    );
-    assert!(
-        harness.query_by_label_contains(line).is_some(),
-        "and the offer stands again over the mounted lathe"
-    );
-}
-
 mod clipboard_review_notes;
 
 mod dropdown_icon_rows;
@@ -5422,3 +5343,5 @@ mod chord_row;
 mod post_picker;
 mod stepdown_row;
 mod holder_tilt_row;
+mod post_offer;
+mod op_missing_setup;

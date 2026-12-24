@@ -103,6 +103,7 @@ pub struct GenJob {
     pub(super) turned_ahead: Vec<crate::rest::TurnedAhead>,
     /// The tap and its tap-drill partner on one axis (#6125): `tap_pair::pair_of`.
     pub(super) tap_pair: Option<super::tap_pair::TapPair>,
+    pub(super) thread_walls: crate::thread_callout_ops::ThreadWalls, // #6374: the bores of the callouts
     pub(super) is_mill: bool,
     /// The document's machine kind (M13.5): the lathe routes the Drill
     /// kind down the spindle axis, and the rotary kinds read their
@@ -234,7 +235,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
     // Raw operations can reach generation without the Create/Edit doors:
     // refuse picked Chamfer combinations before a machining frame is built,
     // and (#4855) a loaded swarf tolerance past its bound, by name.
-    let chamfer = matches!(op.params, OpParams::Chamfer2D { .. }).then(|| op.params.pick_refusal()).flatten();
+    let chamfer = matches!(op.params, OpParams::Chamfer2D { .. }).then(|| op.params.pick_refusal()).flatten().or_else(|| crate::commands::turn_places::generation_refusal(world, op_name));
     if let Some(why) = chamfer.or_else(|| op.params.swarf_tolerance_refusal()) {
         return Err(GenError::Invalid(why));
     }
@@ -291,10 +292,10 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
     // setup resolve verbatim. A tilt that states no direction reads the
     // setup resolve here and is refused by `checked_frame` just below.
     let fold_frame = opframe.checked_frame().ok().flatten();
-    let hs = resolve_params_folded(world, setup, Some(&op.src), &op.params, fold_frame.as_ref())
+    let mut hs = resolve_params_folded(world, setup, Some(&op.src), &op.params, fold_frame.as_ref())
         .map_err(GenError::Invalid)?;
-    // #6120: indexable mill safety guards (lead angle, APMX, plunge, ramp angle).
-    super::indexable_gate::check(&op.tool, &tool, &op.params, &hs)?;
+    super::waterline_reach::check(&tool, &op.params)?; // #8136: no post between the rings
+    super::indexable_gate::check(&op.tool, &tool, &op.params, &hs)?; // #6120: lead angle, APMX, plunge, ramp angle
     // #2774: the rotary kinds' radial heights, resolved against the same
     // world so the generator reads numbers, never a source.
     let radial = super::radial_heights::resolve_radial(world, setup, Some(&op.src), &op.params)
@@ -596,9 +597,55 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
 
     let wcs_yaw = super::wcs_yaw::WcsYaw::from_world(world, setup, machine_kind, &op.params);
     let (keep_parts, keep_bodies) = super::keep_law::parts_in_stock(world, setup, &op.params, part_solid);
+    let mut params = super::waterjet_recipe::resolved(world, op, &tool, &hs)?;
+    let is_setup_probe = !op_name.is_empty()
+        && model::find_by_name(world, op_name)
+            .is_some_and(|e| model::operation_meta_of(world, &e).setup_work_offset_probe);
+    if is_setup_probe
+        && let OpParams::Probe { target, .. } = &mut params
+    {
+        if let Some(incoming) = &carried.incoming {
+            if carried.distrust_prior {
+                return Err(GenError::Invalid(format!(
+                    "{op_name}: setup-managed 'Probe work offset' cannot use declared stock beyond carried stock from '{}'",
+                    incoming.origin.as_deref().unwrap_or("prior setup")
+                )));
+            }
+            let ((bmin, bmax), dexel) = crate::rest::carried_stock_body(
+                world,
+                op_name,
+                setup,
+                tool.diameter * 0.5,
+                incoming.block,
+            )
+            .map_err(|e| GenError::Invalid(format!("{op_name}: {e}")))?
+            .ok_or_else(|| {
+                GenError::Invalid(format!(
+                    "{op_name}: setup-managed 'Probe work offset' has no verified incoming carried stock"
+                ))
+            })?;
+            let cx = 0.5 * (bmin.x + bmax.x);
+            let cy = 0.5 * (bmin.y + bmax.y);
+            let top_z = crate::stock_sim::Columns::of_grid(&dexel)
+                .top_over(crate::geo2d::Point2::new(cx, cy))
+                .filter(|z| z.is_finite() && *z > bmin.z)
+                .ok_or_else(|| {
+                    GenError::Invalid(format!(
+                        "{op_name}: incoming carried stock has no solid top surface at probe center ({cx:.2}, {cy:.2})"
+                    ))
+                })?;
+            *target = [cx, cy, top_z];
+            hs.clearance = hs.clearance.max(top_z + 25.0);
+        } else {
+            let (pt, stock_top) = crate::commands::setup_probe::stock_surface_target(world, setup)
+                .map_err(|e| GenError::Invalid(format!("{op_name}: {e}")))?;
+            *target = pt;
+            hs.clearance = hs.clearance.max(stock_top + 25.0);
+        }
+    }
     Ok(GenJob {
         op_name: op_name.to_owned(),
-        params: super::exact_loop::fitted(world, op, super::waterjet_recipe::resolved(world, op, &tool, &hs)?),
+        params: super::exact_loop::fitted(world, op, params),
         planner: super::planner_choice::JobPlanner::of(world, op, op_name, setup, tool.diameter * 0.5),
         tool,
         body,
@@ -634,6 +681,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         drills_ahead,
         turned_ahead,
         tap_pair: super::tap_pair::pair_of(world, op_name, &op.tool, &op.params, setup),
+        thread_walls: crate::thread_callout_ops::ThreadWalls::of(world, &op.src, setup, &op.params),
         is_mill,
         machine_kind,
         machine_rotaries,
@@ -659,9 +707,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         post_order: super::first_traverse_posed::post_order(world, setup, &op.params),
         posed_turn_refusal: super::first_traverse_posed::chain_read_refusal(world, setup, &op.params),
         carried_overhang,
-        wire,
-        wire_ruled,
-        wire_sketch,
+        wire, wire_ruled, wire_sketch,
         sinker_gap,
         has_marking_head: crate::machine::of_setup(world, setup).1.map(|m| m.marking_head.is_some()),
         sinker_pass,

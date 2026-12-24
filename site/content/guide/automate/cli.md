@@ -169,7 +169,7 @@ current: `sim-job` does not generate. Exit: 0 written, 1 refused, 2 usage.
 | File | Content |
 |---|---|
 | `setup.json` | the manifest, the work offset origin and, for a box or cylinder, the analytic stock |
-| `tools.json` | the tools of the operations: cutter, shank and holder |
+| `tools.json` | the tools of the operations: kind, cutter, shank and holder, and the included point angle of a drill (`tip_angle_deg`) |
 | `part.stl` | the part, turned as the setup holds it |
 | `stock.stl` | the stock, when it is not an axis-square box or an upright cylinder |
 | `workholding/NN.stl` | the fixtures of the setup and the machine table |
@@ -181,8 +181,9 @@ work offset.
 
 `sim-job` writes nothing and names the reason when the job cannot state the
 truth: a stale or missing toolpath, no stock or part, stock left by an
-earlier setup, a tool other than an end, ball or bull mill, a lathe, sheet,
-wire, tilted or rotary operation, a posted pattern, or a rotated or flipped
+earlier setup, a tool other than an end, ball or bull mill or a pointed drill
+(a spot drill, a flat-bottom drill, a tap and the other hole tools are
+refused), a lathe, sheet, wire, tilted or rotary operation, a posted pattern, or a rotated or flipped
 work offset. A job states geometry and paths. It is no proof that the program
 is free of collisions.
 
@@ -222,8 +223,8 @@ mode `"add"`, `"update"` or `"replace"`, optional `holders`, optional
 `format` (`"auto"`, `"camtools"`, `"pathpilot"` or `"hurco"`), and
 optional `units` (`"mm"` or `"inch"`). `exportTools` also takes optional
 `format` and `units` (or detects PathPilot `.csv` and Hurco `.TCM` from
-the path extension). Its result has `warnings`: each tool that a Hurco
-`.TCM` file leaves the gauge length out for.
+the path extension). A Hurco `.TCM` export refuses a tool whose holder
+states no gauge length (export such a tool to `.camtools`).
 Read [Tools and tool libraries](@/guide/set-up/tools.md) before replacing a
 library. That page explains the supported formats, tool numbers and
 import refusals. Export a copy before a replacement when you need to
@@ -352,7 +353,10 @@ to its diameter in mm, with optional words: `ball`, `probe`, `flute=<length>`,
 `T1=6,T2=10:ball,T3=8:flute=20:holder=40x50:shank=8x30,T4=6:probe`. The
 spindle check fails each feed, arc or cycle move that cuts stock while the
 spindle is stopped (no `M3` or `M4` since the start, an `M5` or a tool
-change); `probe` marks a touch probe, which removes no stock, and exempts
+change); with `--dialect haas`, a `G84` tapping cycle with a speed over
+zero starts the spindle itself, so its moves turn the spindle, and the
+spindle is stopped again after the cycle (a `G84` with no `S` word or `S0`,
+and a `G74`, still count as cuts with the spindle stopped); `probe` marks a touch probe, which removes no stock, and exempts
 that tool. A move with the spindle stopped that runs within about two stock
 cells of material without a cut that the stock grid can show is named as not
 judged. `--wcs G54=x,y,z`
@@ -364,6 +368,68 @@ stock grid; without it the cell comes from the smallest tool.
 axis, such as a clamp or a door: each one is kept and moves nothing. A
 code that the reader already knows (M0 to M9, M30, M88, M89) and M98 or
 M99 are refused.
+
+**Straight plunges.** The `entry` check reads each straight feed down into
+the stock. It fails, by NC line, when the tool has no edge at its centre or
+when the hole is deeper than the flute. State the tool with `center-cut` or
+`no-center-cut` and with `flute=` in `--tools`, for example
+`T1=10:flute=20:no-center-cut`; a `ball` tool needs no word. A plunge by a
+tool that does not state them is named as not judged. So is a plunge at a
+thin floor, a rim or a wall that the stock grid cannot tell from air, when
+the tool could not make it; a smaller `--cell` reads closer. A plunge at an
+indexed A, or after a cut at one, is not judged either.
+
+A feed down that is not straight is read in one case only: it is steeper
+than 30 degrees from level, and its tool states `no-center-cut` or neither
+word. That is no ramp for such a tool, and it is no straight plunge. Where
+it goes into material, or too near to it for the stock grid, it is named as
+not judged, by NC line. A ramp of a few degrees and a G2 or G3 helix are
+not read, and the PASS line of the check says so.
+
+The check must know the position that a feed along Z starts from: X, Y and
+Z. It knows none of the three before the first move without `--start`, and
+after a G28, G30 or G53 move in a work offset with no `--wcs`. An axis is
+known again after a G0 or G1 line in G90 that states it, and the position
+is known when all three are. A feed along Z before that is named as not
+judged, by NC line; give `--wcs` and `--start`, or state X, Y and Z in
+rapids before the plunge. A touch probe (`probe`) that feeds straight into
+material is named as not judged also, and needs no `center-cut` or `flute=`
+word.
+
+### Check against a sim job
+
+```sh
+camcraft-cli sim-job part.camproj --setup Setup1 -o part-job
+camcraft-sim check part.nc --job part-job --dialect linuxcnc --start 0,0,25
+```
+
+With `--job` the stock, the tools, the fixtures and the work offset come from
+the sim job of one setup, so `--stock`, `--tools` and `--fixture` are refused.
+`--job` also takes the `.cc` or `.camproj` project itself, with `--setup` when
+the project has several setups: the `camcraft-cli` in the same folder as
+`camcraft-sim` writes the job to a temporary folder, which is removed.
+
+The check refuses a program that uses another work offset than the job's, or
+`G10`, `G52` or `G92`. It does not judge what the job does not state exactly,
+and says so: a stock given as a mesh, a tool without a complete holder, and a
+job with no fixtures or with a fixture list that is not complete (a machine
+table with no fixture model is such a list). A fixture whose mesh is not
+closed is judged as its bounding box.
+
+A drill is cut with its point cone, through each peck of its canned cycle. A
+rapid that goes straight up reads the drill with that cone, so backing out of
+a hole is clear. Every other rapid reads the full diameter of the drill down to
+its tip, so it can report material that the point would miss, for example a
+rapid back down into a drilled hole. A stopped spindle that only touches a
+drilled hole is not judged. A tool with no stated kind in `tools.json` is
+judged as an end, ball or bull mill, and a note names it.
+
+The `entry` check runs on a job too. A drill of the job cuts at its centre. The
+job does not state this for a tool of another kind, so its straight plunge into
+material is named as not judged.
+
+A pass does **not** say that the program matches the planned toolpaths of the
+job, or that it spares the part: neither is compared.
 
 The older headless stock simulation of a CLFile is now `camcraft-sim cl`.
 `camcraft-sim cl --help` and `camcraft-sim check --help` print the options

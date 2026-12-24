@@ -9,8 +9,6 @@
 //! these. Enabling/disabling stays with the surface (it knows what the
 //! user can act on), but the effect lives here exactly once.
 
-use camcraft_app::operation::SrcRef;
-
 use crate::operations::quick_params;
 use crate::state::{CommandKind, LayoutRequest, Panel, State, UiTarget};
 use crate::viewport::ProjectionMode;
@@ -307,10 +305,10 @@ pub(crate) fn orient_view(state: &mut State, d: [f64; 3]) {
     state.cam = state.cam.toward(d);
 }
 
-/// View: the house isometric (yaw 0.9, pitch 0.5) - what `FrameAll`
+/// View: the true isometric (`ISO_YAW`, `ISO_PITCH`) - what `FrameAll`
 /// lands on, spelled as an orientation for the nav bar.
 pub(crate) fn view_iso(state: &mut State) {
-    state.cam = state.cam.oriented(-0.9, 0.5);
+    state.cam = state.cam.oriented(crate::view_frame::ISO_YAW, crate::view_frame::ISO_PITCH);
 }
 
 /// View: flip perspective and orthographic (parallel) projection
@@ -430,10 +428,12 @@ pub(crate) fn add_operation(state: &mut State, kind: usize) {
         camcraft_app::operation::seed_for_tool(&state.world, &mut params, &t);
     }
     camcraft_app::operation::seed_condition(&state.world, &tool, &mut params);
+    // #8332: a turning kind takes the one part as its source, as MCP's does.
+    let src = camcraft_app::operation::seed_source(&state.world, kind);
     state.pending.push_back(CommandKind::CreateOperation {
         name: name.clone(),
         tool,
-        src: SrcRef::Stock,
+        src,
         params,
     });
     state.pending.push_back(CommandKind::Select(Some(name.clone())));

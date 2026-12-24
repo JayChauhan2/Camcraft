@@ -123,6 +123,7 @@ a nonzero allowance. A library with only zero allowances uses version 1.
 **Example cases**
 
 - [2d/first-part](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/first-part)
+- [2d/qa-q01-plate](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/qa-q01-plate)
 - [probing/probe-face](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/probing/probe-face)
 <!-- catalog:examples:end -->
 
@@ -198,6 +199,7 @@ first cut level"; "cannot face down to Cut Z ... clear of protected 'Do not touc
 **Example cases**
 
 - [2d/contour-tabs](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/contour-tabs)
+- [2d/qa-q01-plate](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/qa-q01-plate)
 <!-- catalog:examples:end -->
 
 {{ <icon name="op-contour" /> }} ![Top view of one offset profile followed around a wall.](../../../operation-paths.svg#Contour)
@@ -547,6 +549,7 @@ with the height read as Auto and a load note that names the operation.
 
 - [2d/adaptive-pocket](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/adaptive-pocket)
 - [2d/first-part](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/first-part)
+- [2d/qa-q01-plate](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/qa-q01-plate)
 - [multiaxis/indexed](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/multiaxis/indexed)
 <!-- catalog:examples:end -->
 
@@ -1217,8 +1220,23 @@ along the slot. A Microlift return retraces the arc it just cut at a
 slightly higher Z. The cut advances in this sequence so each loop starts
 from material cleared by the preceding cut.
 
+**The longest forward step.** Between two loops a small cusp stays on the
+wall, and the gap from the entry bore to the first loop is wider still: on
+a wide channel it is wider than one tool radius. The operation refuses a
+forward step whose cusps are higher than 6.7 % of the tool diameter
+(0.67 mm for a 10 mm tool) and names the longest step that fits. A step of
+one tool radius fits a narrow channel; a wide channel needs a shorter
+step, and in a very wide channel no forward step fits - the refusal names
+a larger tool, or a Pocket or an Adaptive. The default engagement limit of
+90 degrees cuts a longer step short. A note names the cusp when a
+finishing contour is worth it.
+
 **Common refusals:** "the channel ... is too narrow for a ... tool to loop
 in - cut it as a plain Slot"; "a loop width of ... leaves the channel";
+"forward step ... mm leaves bands the tool cannot reach (the cusp law
+holds at steps of at most ... mm for this tool and channel; in a very wide
+channel: no forward step holds - a larger tool, or a Pocket or an Adaptive,
+cuts it)";
 "a ... mm microlift would feed the return above the clearance plane ...
 use the Retract return to hop higher".
 
@@ -1264,6 +1282,15 @@ T-slot or keyseat cutter, the tip corner of a dovetail, the equator of a
 lollipop. The first pass runs on the centre line. Each pair of passes
 after it widens the undercut by the stepover.
 
+**The widest stepover.** Slot Undercut refuses a stepover that leaves a
+strip between two passes. A T-slot or keyseat cutter clears the flat at
+its floor: its head diameter less two corner radii, so a 10 mm cutter
+with a 1 mm corner radius takes at most 8 mm. A dovetail clears the
+narrow end of its head: a 20 mm, 60 degree dovetail with a 5 mm high
+head takes at most 14.226 mm. A lollipop takes at most its ball
+diameter; the ball leaves ridges on the floor, and a note names them
+when they are high. A slot too narrow for a strip takes any stepover.
+
 The entry run-in is the distance from A, back along the slot's line, to
 the point where the cutter goes down and comes up. Put that point outside
 the stock, or in a pocket that an earlier operation cut.
@@ -1280,6 +1307,8 @@ narrow neck slot gives; the head or the neck inside the part.
 
 **Common refusals:** "entry slot ... mm is too narrow for the ... mm cutter
 neck"; "undercut width ... mm is narrower than the ... mm cutter head";
+"stepover ... mm leaves bands the tool cannot reach (at most ... mm for
+this tool, ...)";
 "Slot Undercut cuts with a T-slot, keyseat, dovetail or lollipop cutter".
 
 **Simulation:** the stock view removes the true head and neck shape, so
@@ -1429,9 +1458,16 @@ at Bottom Z. Flat clearing then cuts that floor flat at the floor
 stepover; with it off, the wide places keep the material that the cone
 does not reach.
 
+**The widest floor stepover.** Flat clearing refuses a floor stepover that
+can leave a rib of the full depth. The limit is half the width that the
+cone cuts at the maximum depth: a 90-degree V-bit 2 mm deep takes at most
+1.990 mm. The sharp tip leaves small ridges at each stepover; a note names
+them when they are high.
+
 **Common refusals:** "V-Carve cuts with the cone of a V-bit - it needs a
 chamfer mill (V-bit)"; "the cone of ... has ... mm of flute, short of the
-... mm maximum depth of this V-Carve"; "V-Carve needs Top of Part Z: set
+... mm maximum depth of this V-Carve"; "floor stepover ... mm leaves bands
+the tool cannot reach (at most ... mm for this carving: ...)"; "V-Carve needs Top of Part Z: set
 the height".
 
 ## 2D Chamfer
@@ -1440,6 +1476,7 @@ the height".
 **Example cases**
 
 - [2d/edge-work](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/edge-work)
+- [2d/qa-q01-plate](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/qa-q01-plate)
 <!-- catalog:examples:end -->
 
 {{ <icon name="op-chamfer2d" /> }} ![Section view of the chamfer tool cone lying along the chamfer face.](../../../operation-paths.svg#Chamfer2D)
@@ -1618,6 +1655,15 @@ each ring. A link that cannot be proved lifts instead, and a note on the
 path names the reason. The ring radii and the arcs of each ring do not
 change.
 
+A flat Circular takes a start point and an exit point (the Geometry tab, or
+a click in the viewport). Each point is read as a ray from the middle of the
+circle; only its X and Y count. The first ring of the **Pass starts at**
+order starts on the start ray, and each next ring starts on the opposite
+ray. On the last level, the last ring cuts a full turn and then runs on, in
+the cut direction, to the exit ray. A point at the middle, outside the
+circle, or on a vault Circular, or on a tilted Circular, is refused by name.
+With no point set, the path does not change.
+
 With a **Perpendicular** lead-out, the last ring of each level leaves the
 wall at the cutting feed, straight toward the middle of the circle, before
 the tool lifts. A ring too small for the lead has no room to leave
@@ -1688,6 +1734,7 @@ inside the thread's ... mm major diameter ...".
 - [2d/drill-overfeed](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/drill-overfeed)
 - [2d/first-part](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/first-part)
 - [2d/hole-work](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/hole-work)
+- [2d/qa-q01-plate](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/qa-q01-plate)
 <!-- catalog:examples:end -->
 
 {{ <icon name="op-drill" /> }} ![Side view of an axial drilling stroke and retract.](../../../operation-paths.svg#Drill)

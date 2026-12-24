@@ -18,7 +18,7 @@ use crate::shortcut_keys::chord;
 
 use camcraft_app::commands::{
     ActivateSetup, SetSetupRelative, SetSetupStockSource, AddTool, HolderPick, ApplyCuttingData, ChangeOperationKind, ChangeTool, CommandError, CreateOperation,
-    ClearToolpath, DeleteEntity, DeleteFixture, DeleteOperation, DeleteSetup, DeleteTool,
+    ClearToolpath, DeleteFixture, DeleteOperation, DeleteSetup, DeleteTool,
     EditOperationLinks, EditOperationParams, History,
     MoveModel, PasteOperation, MarkOperationReviewed, RenameOperation, ReorderOperation, RepairModel,
     SetFixtureFixed, SetOperationSetup, SetToolNumber, SetUnits, SetWcsOrigin,
@@ -39,6 +39,7 @@ use camcraft_app::stock_fit::FitKind as StockFitKind;
 use camcraft_app::tools::{Tool, ToolKind, catalog};
 use camcraft_app::units::{self, Unit};
 use camcraft_app::{machine, model, posting::{self, job::PostRequest}, project, world::new_world};
+use camcraft_i18n::Lang;
 
 #[path = "state_model_group.rs"]
 mod model_group_ui;
@@ -229,6 +230,8 @@ mod view_prefs_ui;
 mod components_location_ui;
 #[path = "state_prefs.rs"]
 mod prefs_ui;
+#[path = "state_prefs_language.rs"]
+mod prefs_language_ui;
 #[path = "state_settings.rs"]
 mod settings_ui;
 pub use settings_ui::{PrefsHold, SettingsSnapshot};
@@ -461,6 +464,12 @@ pub enum CommandKind {
     /// gated (separation + readability through the simulated eye)
     /// before it is set, so a failing mode is never worn or stored.
     SelectColorVision(ColorVision),
+    /// #853 Part 2: the interface language (`en`, `zh-CN` ...). A pick sets
+    /// `ViewPrefs.language` and `language_pinned` and writes the file at once.
+    /// `CAMCRAFT_LANG` wins over a pick for this run and is never written
+    /// back; the bundled CJK face is always installed as a fallback, so no
+    /// face switch rides on the language.
+    SelectLanguage(Lang),
     /// The active setup's WCS (#342: one per setup): origin plus full
     /// orientation as yaw-pitch-roll degrees (R = Rz ⊗ Ry ⊗ Rx). The world
     /// stores a unit quaternion; pure-yaw setups use roll = pitch = 0.
@@ -712,6 +721,11 @@ pub enum CommandKind {
     /// Undoable (`SetSetupWorkOffset::for_context(world, None, slot)`).
     SetDocumentWorkOffset {
         slot: Option<usize>,
+    },
+    /// #6645: toggle a setup's leading Probe work-offset operation.
+    SetSetupProbeWorkOffset {
+        setup: Option<String>,
+        enabled: bool,
     },
     /// Turn the part in a setup (#326): about X, then Y, then Z, degrees,
     /// about `pivot` (#606: the setup's WCS origin, or the centre of the
@@ -1306,11 +1320,11 @@ pub struct State {
     /// A failed Windows hook or the OpenGL fallback keeps the system frame.
     pub custom_titlebar: bool,
     /// M2.3 program material sim: None while the Deviate cell is dark,
-    /// `Some` while its sheet paints the stock's place. Frozen evidence
-    /// of one program state, exactly like [`PostView`]'s text - never a
-    /// command, never saved, retired by a document switch; an edit does
-    /// not silently re-run it, re-arming re-judges.
+    /// `Some` while its sheet paints the stock's place. Frozen evidence of one
+    /// program state, like [`PostView`]'s text: never a command, never saved,
+    /// retired by a document switch; only re-arming re-judges an edit.
     pub program_sim: Option<camcraft_app::stock_sim::ProgramSim>,
+    pub(crate) play_elsewhere: bool, // #8304: the view shows another setup than the active one (`play_setup`)
     /// M7.2 B3b: the program walked through the field arm, for the
     /// traced viewport stock. `None` until a GPU-backed frame asks for
     /// it (`actions::ensure_field_view`), then the view or its refusal -
@@ -1408,6 +1422,12 @@ pub struct State {
     /// under View > Panels. A per-user preference, off by default; while it
     /// is off the panel is not built and its row is not listed.
     pub debug_op_graph: bool,
+    /// #853 Part 2: the interface language (`None` follows the system locale).
+    /// View state: worn this session, written back on a deliberate pick.
+    pub language: Option<camcraft_i18n::Lang>,
+    /// #853 Part 2: true when the person deliberately picked a language.
+    /// An unrelated save never clears it; an environment override never sets it.
+    pub language_pinned: bool,
     /// #7534: the node positions of the Operation graph pane. Layout only:
     /// a node move writes here, never to the document.
     pub op_graph_layout: crate::egui_app::operation_graph::Layout,
@@ -1612,9 +1632,9 @@ pub struct State {
     /// The Boundary group's view state and caches (M11.5 UX): open this
     /// frame, the draft's machined-area preview, the entries' shapes.
     pub boundary_view: crate::boundary_draft::BoundaryView,
-    /// The incoming stock's viewport sheet (#406), cached per document
-    /// version while a carried setup's settings page is open.
+    /// Incoming stock sheet (#406) and the stock-corner read (#8438).
     pub incoming_view: crate::incoming_view::IncomingView,
+    pub stock_corners: crate::stock_corner_cache::CornerCache,
     /// The Geometry list row under the pointer this frame, if any: the
     /// pane answers "which one is that?" by lighting the feature in the
     /// viewport, like pointer hover does. Ephemeral view state (the
@@ -1870,10 +1890,15 @@ impl State {
             *self.status = format!("copy failed: '{name}' is not an operation");
             return;
         };
+        let meta = model::operation_meta_of(&self.world, &entity);
+        if meta.setup_work_offset_probe {
+            *self.status = format!("copy refused: '{name}' is managed by Setup 'Probe work offset'");
+            return;
+        }
         let label = model::operation_label(&self.world, name, &entity);
         self.operation_clipboard = Some(OperationClipboard {
-            label: label.clone(), operation,
-            needs_review: model::operation_meta_of(&self.world, &entity).needs_review,
+            places: camcraft_app::commands::turn_places::Places::copy(&self.world, &operation), label: label.clone(), operation,
+            needs_review: meta.needs_review,
         });
         *self.status = format!("copied operation {label}");
     }
@@ -2022,23 +2047,7 @@ impl State {
             CommandKind::PostProgramFolder(dir) => self.post(PostRequest::PerOp { dir, program: self.program_name() }),
             CommandKind::Undo => self.apply_undo(),
             CommandKind::Redo => self.apply_redo(),
-            CommandKind::DeleteSelected => {
-                let names = self.selected_names();
-                let mut done = 0usize;
-                for name in names {
-                    match DeleteEntity::new(&self.world, &name) {
-                        Ok(command) => {
-                            self.history.execute(&self.world, command);
-                            done += 1; self.clear_reason("Delete");
-                        }
-                        Err(err) => self.fail("Delete", "delete failed", err.to_string()),
-                    }
-                }
-                if done > 0 {
-                    self.doc_version += 1; self.drop_gone_picks();
-                    *self.status = format!("deleted {done} model(s)");
-                }
-            }
+            CommandKind::DeleteSelected => self.delete_selected_entities(),
             CommandKind::Select(name) => self.select(name.as_deref()),
             CommandKind::ModelGroup(action) => self.run_model_group_action(action),
             CommandKind::FrameAll => self.frame_all(),
@@ -2048,14 +2057,7 @@ impl State {
             CommandKind::ResolveUnsaved(choice) => self.resolve_unsaved(choice),
             CommandKind::ResolveMachineMode(switch) => crate::machine_modes::resolve_machine_mode(self, switch),
             CommandKind::ResolveStepUnits(unit) => self.resolve_step_units(unit),
-            CommandKind::DeleteByName(name) => match DeleteEntity::new(&self.world, &name) {
-                Ok(command) => {
-                    self.history.execute(&self.world, command);
-                    self.doc_version += 1;
-                    *self.status = format!("deleted {name}");
-                }
-                Err(err) => self.refuse(ErrorScope::Setup, format!("delete failed: {err}")),
-            },
+            CommandKind::DeleteByName(name) => self.delete_by_name(&name),
             CommandKind::DuplicateModel(name) => self.run_duplicate_model(&name),
             CommandKind::SetStock { shape, pos, yaw_deg } => self.dispatch_set_stock_yaw(shape, pos, yaw_deg),
             CommandKind::SetStockPose { shape, pos, rot } => self.dispatch_set_stock(shape, pos, rot),
@@ -2152,6 +2154,7 @@ impl State {
             }
             CommandKind::SelectTheme(next) => self.select_theme(next),
             CommandKind::SelectColorVision(next) => self.select_color_vision(next),
+            CommandKind::SelectLanguage(next) => self.select_language(next),
             CommandKind::SelectThemeDialog => {
                 if let Some(path) = pick_theme_file() {
                     self.select_theme(ThemeRef::File(path.display().to_string()));
@@ -2515,6 +2518,24 @@ impl State {
             }
             CommandKind::SetSetupWorkOffset { setup, slot } => self.set_setup_work_offset(&setup, slot),
             CommandKind::SetDocumentWorkOffset { slot } => self.set_document_work_offset(slot),
+            CommandKind::SetSetupProbeWorkOffset { setup, enabled } => {
+                match camcraft_app::commands::SetSetupProbeWorkOffset::run(
+                    &self.world,
+                    &mut self.history,
+                    setup.as_deref(),
+                    enabled,
+                ) {
+                    Ok(setup_name) => {
+                        self.doc_version += 1;
+                        *self.status = if enabled {
+                            format!("{setup_name} probe work offset enabled")
+                        } else {
+                            format!("{setup_name} probe work offset disabled")
+                        };
+                    }
+                    Err(err) => self.refuse(ErrorScope::Setup, format!("probe work offset not changed: {err}")),
+                }
+            }
             k @ (CommandKind::AlignPart { .. }
             | CommandKind::TurnPart { .. }
             | CommandKind::LayPartOnPlane { .. }

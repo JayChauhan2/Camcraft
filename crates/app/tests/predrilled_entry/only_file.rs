@@ -91,9 +91,12 @@ fn each_key_steps_the_file_to_its_own_version_and_both_keys_to_the_higher_one() 
     const { assert!(project::CONTOUR_TAB_PROJECT_VERSION > project::MAX_CHIP_LOAD_PROJECT_VERSION) };
     // #4095: the deep-hole pecking step (v108) stands above it.
     const { assert!(project::DEEP_PECK_PROJECT_VERSION > project::CONTOUR_TAB_PROJECT_VERSION) };
-    // #4599: the sub-spindle step (v110) stands above the deep-hole pecking
-    // step and is the newest this build reads.
-    const { assert!(project::SUB_SPINDLE_PROJECT_VERSION > project::DEEP_PECK_PROJECT_VERSION) };
+    // #6374: the replaced-thread step (v109) stands above it.
+    const { assert!(project::THREAD_CALLOUT_PROJECT_VERSION > project::DEEP_PECK_PROJECT_VERSION) };
+    // #6645: the setup work-offset probe step (v110) stands above it.
+    const { assert!(project::SETUP_PROBE_PROJECT_VERSION > project::THREAD_CALLOUT_PROJECT_VERSION) };
+    // #4599: the sub-spindle step (v113) stands above it and is the newest step.
+    const { assert!(project::SUB_SPINDLE_PROJECT_VERSION > project::SETUP_PROBE_PROJECT_VERSION) };
     assert_eq!(project::NEWEST_PROJECT_VERSION, project::SUB_SPINDLE_PROJECT_VERSION);
     let saved = |p: OpParams| {
         let (world, mut h) = world();
