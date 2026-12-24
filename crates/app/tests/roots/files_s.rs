@@ -76,6 +76,8 @@ mod f0_setup_sheet;
 mod f0_setup_stock_carried;
 #[path = "../setup_stock_copy.rs"]
 mod f0_setup_stock_copy;
+#[path = "../setup_stock_skip_empty.rs"]
+mod f0_setup_stock_skip_empty;
 #[path = "../setup_stock_source.rs"]
 mod f0_setup_stock_source;
 #[path = "../setup_stock_view.rs"]

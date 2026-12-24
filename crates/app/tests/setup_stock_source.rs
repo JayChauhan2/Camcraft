@@ -356,7 +356,9 @@ fn from_previous_setup_without_own_stock_resolves_top_of_stock_heights_and_stock
 
 /// Regression for #7267 audit BLOCKER: an intermediate `FromPrevious` setup
 /// that still holds an unused saved stock block must not shadow the origin
-/// setup's stock for a later carried setup without local stock.
+/// setup's stock for a later carried setup without local stock. #8737
+/// extends this: while the program has operations, an intermediate setup the
+/// program never enters does not stop the carry, `Own` or `FromPrevious`.
 #[test]
 fn three_setup_carry_skips_unused_saved_stock_on_intermediate_setup() {
     use camcraft_app::cl::MoveKind;
@@ -393,8 +395,11 @@ fn three_setup_carry_skips_unused_saved_stock_on_intermediate_setup() {
     let (lo, _) = body.bounds().expect("material");
     assert!(near(lo.z, -2.0, 1e-6), "simulator incoming bottom is -2.0: {lo:?}");
 
-    // When Setup2 actually switches to its own stock, Setup3 stops at Setup2 (-1.0).
+    // #8737: Setup2 has no operation, so the program never enters it. Its own
+    // stock is not a stop: Setup3 carries what the program last cut - Setup1's
+    // block (-2.0), the same block the sim reads above. The stop at an entered
+    // middle setup (one with an operation) is pinned in setup_stock_skip_empty.
     pick(&world, &mut h, StockSource::Own);
-    let eff_own = setup_stock::effective_stock_aabb(&world, Some("Setup3")).expect("Setup3 from Setup2 own");
-    assert!(near(eff_own.min.z, -1.0, 1e-6), "when Setup2 uses Own, Setup3 must read -1.0: {eff_own:?}");
+    let eff_own = setup_stock::effective_stock_aabb(&world, Some("Setup3")).expect("Setup3 carried bounds");
+    assert!(near(eff_own.min.z, -2.0, 1e-6), "an empty Setup2 does not stop the carry (#8737): {eff_own:?}");
 }
