@@ -69,6 +69,8 @@ mod seen;
 mod shims;
 #[path = "seat_check_soft.rs"]
 mod soft;
+#[path = "seat_check_transfer.rs"]
+mod transfer;
 #[path = "seat_check_vise.rs"]
 mod vise_seat;
 
@@ -326,10 +328,10 @@ fn of_setup(world: &World, name: String, from: String, out: &mut Vec<Finding>) {
         }
         return;
     }
-    let read = held_stock::rough(world, Some(&name)).and_then(|h| match h {
-        Some(h) => h.whole().map(|all| (h, all)),
-        None => Err(format!("'{name}' has no stock")),
-    });
+    if transfer::judged(world, (&name, &from), &tagged, word.as_ref(), out) { return; }
+    let read = held_stock::rough(world, Some(&name))
+        .and_then(|h| h.ok_or_else(|| format!("'{name}' has no stock")))
+        .and_then(|h| h.whole().map(|all| (h, all)));
     let (held, all) = match read {
         Ok(ok) => ok,
         Err(why) => {

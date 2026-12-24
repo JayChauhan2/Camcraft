@@ -14,7 +14,7 @@ use crate::vise_grip::around;
 const TILTED: &str = "its seat cannot be judged: it is tilted";
 
 /// The diameter that a chuck holds.
-fn grip_of(a: &Accessory) -> f64 {
+pub(super) fn grip_of(a: &Accessory) -> f64 {
     match a {
         Accessory::ThreeJawChuck(c) | Accessory::FourJawChuck(c) => c.grip_diameter,
         Accessory::ColletChuck(c) => c.collet_bore,

@@ -78,6 +78,8 @@ mod turning_transfer_speed;
 mod turning_transfer_cut;
 #[path = "turning/transfer_carry.rs"]
 mod turning_transfer_carry;
+#[path = "turning/transfer_seat.rs"]
+mod turning_transfer_seat;
 #[path = "turning/transfer_post.rs"]
 mod turning_transfer_post;
 #[path = "turning/transfer_order.rs"]

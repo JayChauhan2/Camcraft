@@ -718,3 +718,26 @@ Puma lathe posts are such scripts.
 
 **Pinned by** `a_lathe_post_that_knows_no_sub_spindle_is_refused_for_one_by_name`
 (`crates/post/tests/script_dialects/lathe_sub_mirror.rs`).
+
+## 23. The transfer is the word for the gap under the piece in the second chuck
+
+**Chosen:** the workholding check of main (#8305) gets a rule of its own for a setup that a
+working transfer hands the part to (`seat_check_transfer.rs`). The check reads the stock in
+columns, and columns cannot be made from a turned program. Thus it held each two-stage program.
+The new rule accepts the gap between the piece and the face of the chuck, because the transfer
+states the grip length and the carry (section 9) proves it. The rule compares the grip diameter
+of the chuck with the piece. It holds the post when the two do not agree.
+
+- An uncut round bar has an exact diameter: no question to the user.
+- A piece that stage 1 worked is read from its field. A difference of more than one grid cell
+  holds the post. What fits within the cell holds the post until the user confirms it, as each
+  other stock that is known to a cell only (#8305).
+- Other steel in that setup holds the post: it cannot be judged.
+
+**Why:** the carry proved the place of the piece and never the grip diameter. A pass for each
+transfer would post a program with a chuck that does not close on the piece.
+
+**Dropped:** no check at all for a transfer (a silent pass), and a column body made from the
+field (the user would then confirm also an uncut bar whose diameter is exact).
+
+**Pinned by** `crates/app/tests/turning/transfer_seat.rs`.

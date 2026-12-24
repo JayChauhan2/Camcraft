@@ -67,6 +67,9 @@ pub struct Grab {
     /// Setup B, the stage-2 setup.
     pub to: String,
     pub handover: Handover,
+    /// The chuck of B that grips the piece, where it stands, and how deep it grips.
+    pub chuck: (String, Accessory, Location),
+    pub grip: f64,
 }
 
 impl Grab {
@@ -277,7 +280,14 @@ fn build(world: &World, from: &str, to: &str, tr: (&str, Entity, &TransferOp), a
         ));
     }
     let handover = Handover { turn, stock: (stock.min, stock.max), flank };
-    Ok(Grab { transfer: name.to_owned(), from: from.to_owned(), to: to.to_owned(), handover })
+    Ok(Grab {
+        transfer: name.to_owned(),
+        from: from.to_owned(),
+        to: to.to_owned(),
+        handover,
+        chuck: (chuck, figures, at),
+        grip: t.grip_length,
+    })
 }
 
 /// The turn B's part alignment states from A to B, as a lattice turn that turns the part over.
