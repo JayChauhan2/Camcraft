@@ -12,7 +12,7 @@ use super::arcs::push_segs;
 use super::contour::{ContourParams, Lead, PreparedBand};
 use super::contour_avoid_clip::{Clip, clip_polyline, legal_regions, segs_clear_of};
 pub(super) use super::contour_avoid_piece::AvoidSink;
-use super::contour_avoid_piece::{check_pick_clear, plan_window_avoid, push_open_piece, rotate_clear_start};
+use super::contour_avoid_piece::{check_pick_clear, plan_window_avoid, push_open_piece, rotate_clear_start, tabbed_pieces};
 use super::contour_comp::{self, SpanCtx};
 use super::contour_depth::Ladder;
 use super::contour_entry::{Engage, OpenedArc, crosses, flatten, say, seam_leads, wall_arc_to, wall_arc_top};
@@ -120,6 +120,13 @@ pub(super) fn emit_band_avoid(
                 }
                 sink.clipped_any = true;
                 unclipped_last[li] = false;
+                let pieces = if tabbed {
+                    let ring = Ring::new(contour_start::seat(pts, picked, true, false, p, &legal_entry, &mut sink.lead_notes));
+                    let keeps = cached(&mut fits, li, || fit_tabs(&ring, p, picked.is_some(), &legal_entry), &mut sink.lead_notes);
+                    tabbed_pieces(&ring, &keeps, &ko_cut)
+                } else {
+                    pieces
+                };
                 for piece in pieces {
                     push_open_piece(
                         b, &piece, z, hop_z, inside, tabbed, rzi == 0, p, band, &legal_cut, &legal_entry,

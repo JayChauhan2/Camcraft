@@ -8,7 +8,7 @@ use crate::geo2d::{Point2, Region};
 use crate::links::{Link, LinkTally};
 
 use super::arcs::{Seg, push_segs};
-use super::contour::{ContourParams, PreparedBand};
+use super::contour::{ContourParams, Lead, PreparedBand};
 use super::contour_avoid_clip::{Clip, clip_polyline, safe_walk, segs_clear_of, segs_cross_prior};
 use super::contour_avoid_stock::{Opened, stock_planes};
 use super::contour_entry::{Engage, crosses, flatten, say, seam_leads};
@@ -19,6 +19,7 @@ use super::fillet_tally::FilletTally;
 use super::lead_ext::extend_leads;
 use super::levels::{Cert, Motion};
 use super::ring::{Ring, dist};
+use super::tab_leads::{TAB_LEAD_IN, TAB_LEAD_OUT};
 use super::face::GenError;
 
 /// Mutable cross-band emission state shared by single-band and whole-model avoid contours.
@@ -175,6 +176,39 @@ pub(super) fn plan_window_avoid(
     Some((poly, walk, entry, lead, lead_off))
 }
 
+/// #8472: the open pieces of a tabbed level that an item trims: each cut
+/// between two tabs of the ring, less the keep-out. A piece of the bare ring
+/// has no tab, so it ran through all of them.
+pub(super) fn tabbed_pieces(ring: &Ring, keeps: &[(f64, f64)], ko_cut: &Region) -> Vec<Vec<Point2>> {
+    let cut = |&(a, e): &(f64, f64)| {
+        let poly = ring.arc_between(a, e);
+        if poly.len() < 2 {
+            return Vec::new();
+        }
+        match clip_polyline(&poly, ko_cut, false) {
+            Clip::Unclipped => vec![poly],
+            Clip::AllBlocked => Vec::new(),
+            Clip::Pieces(ps) => ps,
+        }
+    };
+    keeps.iter().flat_map(cut).collect()
+}
+
+/// The leads of an open piece. A piece of a tabbed level has none (#8472):
+/// it starts and ends beside a tab or the item, where the levels above left
+/// the stock at its full height, and the tab fit did not measure a lead there.
+fn piece_leads(walk: &[Seg], sub: &[Point2], tabbed: bool, p: &ContourParams, legal: &Legal, notes: &mut Vec<String>) -> (Point2, Vec<Seg>, Vec<Seg>) {
+    if tabbed {
+        if p.lead != Lead::None {
+            say(notes, TAB_LEAD_IN.into());
+            say(notes, TAB_LEAD_OUT.into());
+        }
+        return (sub[0], Vec::new(), Vec::new());
+    }
+    let (entry, lead, lead_off) = seam_leads(walk, sub, p, legal, notes);
+    extend_leads(entry, lead, lead_off, walk, sub, p, legal, notes)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn push_open_piece(
     b: &mut PathBuilder,
@@ -223,11 +257,7 @@ pub(super) fn push_open_piece(
                 sink.tally.add(t);
             }
         }
-        let (mut entry, mut lead, mut lead_off) = seam_leads(&walk, &sub, p, legal_entry, &mut sink.lead_notes);
-        let ext = extend_leads(entry, lead, lead_off, &walk, &sub, p, legal_entry, &mut sink.lead_notes);
-        entry = ext.0;
-        lead = ext.1;
-        lead_off = ext.2;
+        let (mut entry, mut lead, mut lead_off) = piece_leads(&walk, &sub, tabbed, p, legal_entry, &mut sink.lead_notes);
         if !segs_clear_of(entry, &lead, ko_cut) || ko_entry.contains(entry) || segs_cross_prior(entry, &lead, prior_z) {
             lead.clear();
             entry = sub[0];
