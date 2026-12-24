@@ -265,6 +265,7 @@ fn stamp_full(
     super::stamp_8398::write(params, &mut h); // #8398: the bore side's straight Ramp chord meets at most one step of stock
     super::stamp_7498::write(params, &mut h); // #7498: the ladder's entry descent at the plunge feed
     super::stamp_6594::write(world, src, params, &mut h); // #6594: exact edge loops
+    super::stamp_8105::write_picks(src, params, &mut h); // #8105: the finish clip keeps arcs
     super::failure::lost_salt(params, &mut h); // #7072: lost-coverage notes
     super::stamp_7442::write(params, &mut h); // #7442: the 2D Chamfer entry from its retract plane
     super::stamp_8136::write(world, tool_name, params, &mut h); // #8136: a Waterline stepover past one tool radius
@@ -281,6 +282,7 @@ fn stamp_full(
     }
     super::stamp_tool::write(world, tool_name, setup, params, &mut h)?; // #8143: a tap digests the speed of its setup's row
     super::stamp_8267::write(params, &mut h);
+    ring_feed::write(params, &mut h); // the feed law of 3D ring levels
     if let OpParams::WireContour(op) = params {
         super::wire_op::stamp_condition(world, setup, tool_name, op, &mut h);
     }
@@ -394,6 +396,9 @@ mod traverse;
 #[cfg(test)]
 #[path = "stamp_6549_tests.rs"]
 mod face_feed_tests;
+
+#[path = "stamp_ring_feed.rs"]
+mod ring_feed;
 
 #[cfg(test)]
 #[path = "stamp_test_modules.rs"]

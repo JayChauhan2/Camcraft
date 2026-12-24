@@ -9,6 +9,7 @@ pub use camcraft_cl::cl;
 pub mod active_program;
 pub mod cli;
 pub mod cli_exports;
+mod cli_run;
 pub mod cli_skill;
 pub mod cli_ui;
 pub mod clock;

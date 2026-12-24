@@ -130,6 +130,7 @@ impl PreparedStreams {
     ) -> Result<Vec<cnc::Record>, String> {
         #[cfg(test)]
         trace::record_stream_built(&unit.name);
+        camcraft_post::watch::check()?; // #7054: a stop between two operations
         self.unit_records(world, unit, script)
     }
 
