@@ -7,7 +7,7 @@ use super::{GenError, Loop, Point2, Region, Triangle, Z_TOL};
 use crate::cl::Toolpath;
 use crate::stock_sim::Columns;
 mod level_stock;
-pub(super) use level_stock::LevelStock;
+pub(super) use level_stock::{LevelStock, reads_along};
 pub use level_stock::AIR_PASS_NOTE;
 #[cfg(test)]
 use crate::stock_sim::Dexel;
