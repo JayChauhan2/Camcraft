@@ -571,9 +571,9 @@ pub fn features_of_facets(facets: &[Triangle]) -> Features {
     }
 }
 
-/// Content digest for the `model::features_of` cache: sorted per-facet
-/// corner keys (order-free), so a STEP re-import of the same geometry
-/// keeps its cache entry and its face ids.
+/// Order-free content digest: sorted per-facet corner keys. It says that two
+/// meshes hold the same triangles, not that they hold them in the same order
+/// (#8488): it is no key for a cache that names facets by position.
 #[must_use]
 pub fn digest_of(facets: &[Triangle]) -> u64 {
     let mut digs: Vec<u64> = Vec::with_capacity(facets.len());
