@@ -123,6 +123,7 @@ a nonzero allowance. A library with only zero allowances uses version 1.
 **Example cases**
 
 - [2d/first-part](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/first-part)
+- [2d/qa-q01-plate](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/qa-q01-plate)
 - [probing/probe-face](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/probing/probe-face)
 <!-- catalog:examples:end -->
 
@@ -198,6 +199,7 @@ first cut level"; "cannot face down to Cut Z ... clear of protected 'Do not touc
 **Example cases**
 
 - [2d/contour-tabs](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/contour-tabs)
+- [2d/qa-q01-plate](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/qa-q01-plate)
 <!-- catalog:examples:end -->
 
 {{ <icon name="op-contour" /> }} ![Top view of one offset profile followed around a wall.](../../../operation-paths.svg#Contour)
@@ -547,6 +549,7 @@ with the height read as Auto and a load note that names the operation.
 
 - [2d/adaptive-pocket](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/adaptive-pocket)
 - [2d/first-part](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/first-part)
+- [2d/qa-q01-plate](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/qa-q01-plate)
 - [multiaxis/indexed](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/multiaxis/indexed)
 <!-- catalog:examples:end -->
 
@@ -1279,6 +1282,15 @@ T-slot or keyseat cutter, the tip corner of a dovetail, the equator of a
 lollipop. The first pass runs on the centre line. Each pair of passes
 after it widens the undercut by the stepover.
 
+**The widest stepover.** Slot Undercut refuses a stepover that leaves a
+strip between two passes. A T-slot or keyseat cutter clears the flat at
+its floor: its head diameter less two corner radii, so a 10 mm cutter
+with a 1 mm corner radius takes at most 8 mm. A dovetail clears the
+narrow end of its head: a 20 mm, 60 degree dovetail with a 5 mm high
+head takes at most 14.226 mm. A lollipop takes at most its ball
+diameter; the ball leaves ridges on the floor, and a note names them
+when they are high. A slot too narrow for a strip takes any stepover.
+
 The entry run-in is the distance from A, back along the slot's line, to
 the point where the cutter goes down and comes up. Put that point outside
 the stock, or in a pocket that an earlier operation cut.
@@ -1295,6 +1307,8 @@ narrow neck slot gives; the head or the neck inside the part.
 
 **Common refusals:** "entry slot ... mm is too narrow for the ... mm cutter
 neck"; "undercut width ... mm is narrower than the ... mm cutter head";
+"stepover ... mm leaves bands the tool cannot reach (at most ... mm for
+this tool, ...)";
 "Slot Undercut cuts with a T-slot, keyseat, dovetail or lollipop cutter".
 
 **Simulation:** the stock view removes the true head and neck shape, so
@@ -1444,9 +1458,16 @@ at Bottom Z. Flat clearing then cuts that floor flat at the floor
 stepover; with it off, the wide places keep the material that the cone
 does not reach.
 
+**The widest floor stepover.** Flat clearing refuses a floor stepover that
+can leave a rib of the full depth. The limit is half the width that the
+cone cuts at the maximum depth: a 90-degree V-bit 2 mm deep takes at most
+1.990 mm. The sharp tip leaves small ridges at each stepover; a note names
+them when they are high.
+
 **Common refusals:** "V-Carve cuts with the cone of a V-bit - it needs a
 chamfer mill (V-bit)"; "the cone of ... has ... mm of flute, short of the
-... mm maximum depth of this V-Carve"; "V-Carve needs Top of Part Z: set
+... mm maximum depth of this V-Carve"; "floor stepover ... mm leaves bands
+the tool cannot reach (at most ... mm for this carving: ...)"; "V-Carve needs Top of Part Z: set
 the height".
 
 ## 2D Chamfer
@@ -1455,6 +1476,7 @@ the height".
 **Example cases**
 
 - [2d/edge-work](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/edge-work)
+- [2d/qa-q01-plate](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/qa-q01-plate)
 <!-- catalog:examples:end -->
 
 {{ <icon name="op-chamfer2d" /> }} ![Section view of the chamfer tool cone lying along the chamfer face.](../../../operation-paths.svg#Chamfer2D)
@@ -1712,6 +1734,7 @@ inside the thread's ... mm major diameter ...".
 - [2d/drill-overfeed](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/drill-overfeed)
 - [2d/first-part](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/first-part)
 - [2d/hole-work](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/hole-work)
+- [2d/qa-q01-plate](https://github.com/NeoTech/Camcraft/tree/main/examples/catalog/2d/qa-q01-plate)
 <!-- catalog:examples:end -->
 
 {{ <icon name="op-drill" /> }} ![Side view of an axial drilling stroke and retract.](../../../operation-paths.svg#Drill)

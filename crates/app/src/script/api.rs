@@ -152,8 +152,7 @@ pub(crate) fn export_tools(
     crate::data_dir::check_written_size(path, out.text.len(), crate::data_dir::MAX_LIBRARY_BYTES)
         .and_then(|()| std::fs::write(path, out.text))
         .map_err(|e| format!("tool library not written to {}: {e}", path.display()))?;
-    // #8035: each tool the file states less of than the document holds.
-    Ok(json!({ "path": path.display().to_string(), "tools": count, "format": out.format.label(), "warnings": out.warnings }))
+    Ok(json!({ "path": path.display().to_string(), "tools": count, "format": out.format.label() }))
 }
 
 /// `cam.importTools(path, mode?, holders?, format?, units?)` - read a

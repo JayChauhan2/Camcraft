@@ -16,14 +16,14 @@ use crate::machining3d::Entry3D;
 
 /// Whether this op can read its levels along the plan: a Ramp or a Helix
 /// entry of such a kind. It holds each setting of `top_stock::reads_along`.
-pub(super) fn applies(params: &OpParams) -> bool {
+pub(in crate::operation) fn applies(params: &OpParams) -> bool {
     matches!(params, OpParams::Contour { entry, .. } | OpParams::Offset2D { entry, .. } | OpParams::Adaptive2D { entry, .. } | OpParams::Circular { entry, .. }
         if matches!(entry, Entry3D::Ramp | Entry3D::Helix))
 }
 
 /// Write the #7370 salt into `h` where [`applies`] holds and an operation
 /// that cuts, or a carry, is ahead of `name` (`rest::prior_digest`).
-pub(super) fn write(world: &World, name: &str, setup: Option<&str>, params: &OpParams, h: &mut std::hash::DefaultHasher) {
+pub(in crate::operation) fn write(world: &World, name: &str, setup: Option<&str>, params: &OpParams, h: &mut std::hash::DefaultHasher) {
     if applies(params) && crate::rest::prior_digest(world, name, setup).is_some() {
         h.write(b"level-read-over-the-sweep-7370");
     }

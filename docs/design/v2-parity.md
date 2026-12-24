@@ -67,48 +67,48 @@ contour_v2.rs` is `crates/motion/src/machining2d/contour_v2.rs`. The tests
 
 ## 2D Contour
 
-V2 plans the inside of picked closed walls that an earlier pass roughed
-(#7774). The kind issue is #4886.
+V2 plans the inside and the outside (#7775) of picked closed walls that an
+earlier pass roughed (#7774). The kind issue is #4886.
 
 | Parameter | Old planner | V2 | What V2 does | Law, test or code | Issue |
 |---|---|---|---|---|---|
-| `floor_stock` | yes | refused by name | 0 only | app v2/contour.rs:141 | #7778 |
-| `stock_to_leave` | yes | refused by name | 0 only | motion contour_v2.rs:84-86 | #7778 |
+| `floor_stock` | yes | refused by name | 0 only | app v2/contour.rs:150 | #7778 |
+| `stock_to_leave` | yes | refused by name | 0 only | motion contour_v2.rs:88-90 | #7778 |
 | `clearance_z` | yes | planned | the rapid plane of the job | `contour_v2_tests::a_roughed_round_wall_gets_a_lap_to_the_wall_on_each_level` | #4886 |
 | `retract_z` | yes | planned | the plane above each plunge | `contour_v2_tests::a_roughed_round_wall_gets_a_lap_to_the_wall_on_each_level` | #4886 |
 | `top_z` | yes | planned | the first level | `planner_compare::v2_contour_of_a_roughed_round_pocket_neither_gouges_nor_leaves_rest` | #4886 |
 | `bottom_z` | yes | planned | the last level | `planner_compare::v2_contour_of_a_roughed_round_pocket_neither_gouges_nor_leaves_rest` | #4886 |
 | `stepdown` | yes | planned | the level ladder | `contour_v2_tests::a_roughed_round_wall_gets_a_lap_to_the_wall_on_each_level` | #4886 |
-| `feed` | yes | planned | the feed of the leads, the lap and the flat circle of a helix entry | motion contour_v2.rs:344-348, motion contour_v2_entry.rs:120-122 | #4886 |
-| `plunge_feed` | yes | planned | the feed of each plunge and of each ramp and helix descent | motion contour_v2.rs:338, motion contour_v2_entry.rs:113-119 | #4886 |
-| `climb` | yes | partly planned | climb; conventional is refused | motion contour_v2.rs:81-83 | #7775 |
-| `side` | yes | partly planned | inside, and Auto that finds inside; outside is refused | motion contour_v2.rs:78-80, app v2/contour.rs:163-170 | #7775 |
-| `lead` | yes | partly planned | Arc, Perpendicular, Tangential (#8182); None and Linear where they start in cleared material, refused by name where they start in the leave; under In control and Wear the Perpendicular only (#7779) | motion contour_v2.rs:105-119, `contour_v2_lead_tests::a_lead_that_starts_in_the_leave_or_leaves_cleared_material_is_refused_by_name` | #8310 |
-| `tolerance` | yes | planned | the corner places and the fit of the lap | motion contour_v2.rs:249, 258 | #4886 |
-| `tab_count` | yes | refused by name | 0 only | motion contour_v2.rs:87-89 | #7778 |
-| `tab_width` | yes | ignored | read only with tabs, which are refused | motion contour_v2.rs:64, 87-89 | #7778 |
-| `tab_height` | yes | ignored | read only with tabs, which are refused | motion contour_v2.rs:65, 87-89 | #7778 |
-| `entry` | yes | partly planned | Plunge in cleared material; Ramp and Helix by the kernel entry stage onto the start of the lead in of the first lap of each level, each point of it in the material that the earlier passes cleared (#8183); Arc is refused | motion contour_v2.rs:92-94, motion contour_v2_entry.rs:42-70, `contour_v2_entry_tests::a_helix_and_a_ramp_entry_plan_on_a_roughed_round_wall_in_cleared_material`, `planner_compare_entry::the_ramp_and_the_helix_entry_plan_on_v1_and_on_v2_without_a_gouge` | #8324 |
+| `feed` | yes | planned | the feed of the leads, the lap and the flat circle of a helix entry | motion contour_v2.rs:359-365, motion contour_v2_entry.rs:120-122 | #4886 |
+| `plunge_feed` | yes | planned | the feed of each plunge and of each ramp and helix descent | motion contour_v2.rs:355, motion contour_v2_entry.rs:113-119 | #4886 |
+| `climb` | yes | partly planned | climb and conventional (#7775); conventional with In control or Wear is refused by name | motion contour_v2.rs:85-87, `contour_v2_side_tests::a_conventional_contour_laps_each_wall_the_other_way_round` | #7775 |
+| `side` | yes | partly planned | Inside, Outside, and Auto that the picks decide; an outside contour needs the stock of the setup and an earlier pass round the part, and In control or Wear on it is refused by name (#7775) | motion contour_v2.rs:82-84, app v2/contour.rs:191-198, `contour_v2_side_tests::a_roughed_round_part_gets_a_clockwise_lap_round_it_on_each_level` | #7775 |
+| `lead` | yes | partly planned | Arc, Perpendicular, Tangential (#8182); None and Linear where they start in cleared material, refused by name where they start in the leave; under In control and Wear the Perpendicular only (#7779) | motion contour_v2.rs:109-123, `contour_v2_lead_tests::a_lead_that_starts_in_the_leave_or_leaves_cleared_material_is_refused_by_name` | #8310 |
+| `tolerance` | yes | planned | the corner places and the fit of the lap | motion contour_v2.rs:255, 265 | #4886 |
+| `tab_count` | yes | refused by name | 0 only | motion contour_v2.rs:91-93 | #7778 |
+| `tab_width` | yes | ignored | read only with tabs, which are refused | motion contour_v2.rs:67, 91-93 | #7778 |
+| `tab_height` | yes | ignored | read only with tabs, which are refused | motion contour_v2.rs:68, 91-93 | #7778 |
+| `entry` | yes | partly planned | Plunge in cleared material; Ramp and Helix by the kernel entry stage onto the start of the lead in of the first lap of each level, each point of it in the material that the earlier passes cleared (#8183); Arc is refused | motion contour_v2.rs:96-98, motion contour_v2_entry.rs:42-70, `contour_v2_entry_tests::a_helix_and_a_ramp_entry_plan_on_a_roughed_round_wall_in_cleared_material`, `planner_compare_entry::the_ramp_and_the_helix_entry_plan_on_v1_and_on_v2_without_a_gouge` | #8324 |
 | `helix_radius` | yes | planned | the radius of the Helix entry and transition; a helix that does not fit is refused by name, never a smaller one | motion contour_v2_entry.rs:52, `contour_v2_entry_tests::a_helix_wider_than_the_swept_room_is_refused_by_name` | - |
-| `blend_turns` | yes | refused by name | off only | motion contour_v2.rs:95-97 | #8184 |
-| `blend_radius` | yes | ignored | read only with blends, which are refused | motion contour_v2.rs:69, 95-97 | #8184 |
-| `links` | yes | partly planned | the level and pass links and the stay-down limit (#7781); the Plunge, Ramp and Helix transitions (#8183, at the ramp angle and the helix pitch); the approach overlap and lead feed (#8310; the overlap is refused under In control and Wear by the old planner's door); the Arc transition and each other Lead in / Lead out approach setting that is not its default are refused | motion contour_v2.rs:121-131, motion contour_v2_entry.rs:59-65, `planner_compare_frames::v2_contour_plans_each_level_link_of_the_old_planner`, `contour_v2_entry_tests::the_helix_and_the_ramp_level_transitions_plan_on_two_levels`, `contour_v2_lead_tests::an_overlap_runs_the_lap_on_past_its_start_and_is_refused_under_compensation`, `contour_v2_lead_tests::the_leads_run_at_the_lead_feed_and_the_lap_at_the_cut_feed` | #8310, #8324 |
-| `tilt` | yes | refused by name | none only | app v2/contour.rs:142 | #7928 |
-| `chain_overrides` | yes | refused by name | none only | app v2/contour.rs:144 | #8185 |
-| `finish` | yes | refused by name | none only | app v2/contour.rs:143 | #7778 |
-| `finish_feed` | yes | refused by name | none only | app v2/contour.rs:143 | #7778 |
-| `picks` | yes | refused by name | no start pick and no exit pick | motion contour_v2.rs:98-103 | #7537 |
+| `blend_turns` | yes | refused by name | off only | motion contour_v2.rs:99-101 | #8184 |
+| `blend_radius` | yes | ignored | read only with blends, which are refused | motion contour_v2.rs:72, 99-101 | #8184 |
+| `links` | yes | partly planned | the level and pass links and the stay-down limit (#7781); the Plunge, Ramp and Helix transitions (#8183, at the ramp angle and the helix pitch); the approach overlap and lead feed (#8310; the overlap is refused under In control and Wear by the old planner's door); the Arc transition and each other Lead in / Lead out approach setting that is not its default are refused | motion contour_v2.rs:125-135, motion contour_v2_entry.rs:59-65, `planner_compare_frames::v2_contour_plans_each_level_link_of_the_old_planner`, `contour_v2_entry_tests::the_helix_and_the_ramp_level_transitions_plan_on_two_levels`, `contour_v2_lead_tests::an_overlap_runs_the_lap_on_past_its_start_and_is_refused_under_compensation`, `contour_v2_lead_tests::the_leads_run_at_the_lead_feed_and_the_lap_at_the_cut_feed` | #8310, #8324 |
+| `tilt` | yes | refused by name | none only | app v2/contour.rs:168-170 | #7928 |
+| `chain_overrides` | yes | refused by name | none only | app v2/contour.rs:178-180 | #8185 |
+| `finish` | yes | refused by name | none only | app v2/contour.rs:175-177 | #7778 |
+| `finish_feed` | yes | refused by name | none only | app v2/contour.rs:175-177 | #7778 |
+| `picks` | yes | refused by name | no start pick and no exit pick | motion contour_v2.rs:102-107 | #7537 |
 
 Inputs of the job that are not fields of `OpParams::Contour`:
 
 | Input | V2 | Code | Issue |
 |---|---|---|---|
-| A whole model or the stock as the source | refused by name | app v2/contour.rs:153-155, motion contour_v2.rs:75-77 | #7780 |
-| Open chains | refused by name | app v2/contour.rs:157-159 | #7780 |
-| A DXF sketch source | refused by name | app v2/contour.rs:145 | #7780 |
-| Boundary settings | refused by name | app v2/contour.rs:146 | #7780 |
-| 'Do not touch' items | refused by name | app v2/contour.rs:147 | #7780 |
-| A tool that is not a flat end mill | refused by name | app v2/contour.rs:148 | #8185 |
+| A whole model or the stock as the source | refused by name | app v2/contour.rs:181-183, motion contour_v2.rs:78-80 | #7780 |
+| Open chains | refused by name | app v2/contour.rs:185-187 | #7780 |
+| A DXF sketch source | refused by name | app v2/contour.rs:152 | #7780 |
+| Boundary settings | refused by name | app v2/contour.rs:153 | #7780 |
+| 'Do not touch' items | refused by name | app v2/contour.rs:154 | #7780 |
+| A tool that is not a flat end mill | refused by name | app v2/contour.rs:155 | #8185 |
 | A rotated WCS | planned | `planner_compare_frames::v2_contour_under_a_rotated_wcs_comes_to_the_wall_in_the_setup_frame` | #4886 |
 | Compensation In control or Wear | partly planned: with the Perpendicular lead only | `crates/motion/src/machining2d/contour_v2_comp.rs:68-77` | #8310 |
 | Cleared material of the earlier passes | partly planned: a wall that no earlier pass cleared is refused | `contour_v2_tests::a_wall_that_no_earlier_pass_cleared_is_refused` | #7782 |
@@ -122,67 +122,72 @@ that it plans.
 
 | Parameter | Old planner | V2 | What V2 does | Law, test or code | Issue |
 |---|---|---|---|---|---|
-| `floor_stock` | yes | refused by name | 0 only | app v2/contour.rs:145, app v2/pocket.rs:122-124 | #7793 |
+| `floor_stock` | yes | planned | left on the floor by the resolved bottom | `planner_compare_pocket_stock::v2_pocket_leaves_the_stock_to_leave_and_the_floor_stock` | #7793 |
 | `stepover` | yes | planned | the ring step of the Waterline, and of Auto that resolves to it; Offset rings step by `optimal_load` | `planner_compare_pocket::v2_pocket_of_a_round_pocket_neither_gouges_nor_leaves_stock` | #7786 |
-| `stock_to_leave` | yes | refused by name | 0 only | motion pocket_v2.rs:91-93 | #7793 |
-| `clearance_z` | yes | planned | the rapid plane, and the air above each level for the helix | motion pocket_v2.rs:240-245, 276 | #7786 |
-| `retract_z` | yes | ignored | V2 makes no retract hop between passes: each link stays where it is proved | motion pocket_v2.rs:79-80 | #7792 |
+| `stock_to_leave` | yes | planned | left on the wall: the walls move in by it; a pocket that it fills or splits is refused by name | `planner_compare_pocket_stock::v2_pocket_leaves_the_stock_to_leave_and_the_floor_stock` | #7793 |
+| `clearance_z` | yes | planned | the rapid plane, and the air above each level for the helix | motion pocket_v2.rs:221, 257 | #7786 |
+| `retract_z` | yes | planned | the hop plane of the Retract level and pass links (#7796) | `planner_compare_pocket_frames::v2_pocket_plans_the_retract_and_keep_down_links` | #7796 |
 | `top_z` | yes | planned | the first level | `planner_compare_pocket::v2_pocket_of_a_round_pocket_neither_gouges_nor_leaves_stock` | #7786 |
 | `bottom_z` | yes | planned | the last level | `planner_compare_pocket::v2_pocket_of_a_round_pocket_neither_gouges_nor_leaves_stock` | #7786 |
-| `stepdown` | yes | planned | the level ladder | motion pocket_v2.rs:243 | #7786 |
-| `feed` | yes | planned | the feed of the rings and the lap | motion pocket_v2.rs:277 | #7786 |
-| `plunge_feed` | yes | planned | the feed of the helix | motion pocket_v2.rs:277 | #7786 |
-| `climb` | yes | partly planned | climb; conventional is refused | motion pocket_v2.rs:88-90 | #7795 |
-| `strategy` | yes | partly planned | Offset rings, Waterline, and Auto that resolves to them; Zigzag (also by Auto) and Adaptive are refused | motion pocket_v2.rs:110-123, app v2/pocket.rs:53-55 | #7790 |
-| `entry` | yes | partly planned | Helix; Plunge and Ramp are refused | motion pocket_v2.rs:94-96 | #7794 |
-| `helix_radius` | yes | planned | the radius of the helix entry | motion pocket_v2.rs:237 | #7794 |
-| `links` | yes | partly planned | the ramp angle of the helix, the Clearance and Auto level link, the Clearance and Retract pass link; cutter compensation, a level transition, the retract-plane and keep-down links, a helix pitch and each Lead in / Lead out approach setting that is not its default are refused | motion pocket_v2.rs:103-106, motion v2_links.rs:15-40, `planner_compare_pocket::v2_pocket_refuses_each_feature_it_does_not_plan_by_name` | #7792, #7796 |
-| `optimal_load` | yes | planned | the ring step of the Offset rings (`PocketStrategy::steps_by_load`) | motion pocket_v2.rs:255 | #7786 |
-| `blend_turns` | yes | refused by name | off only | motion pocket_v2.rs:97-99 | #7794 |
-| `blend_radius` | yes | ignored | read only with blends, which are refused | motion pocket_v2.rs:85, 97-99 | #7794 |
-| `rest` | yes | refused by name | none only | app v2/pocket.rs:125-127 | #7795 |
-| `corner_relief` | yes | refused by name | the default only | motion pocket_v2.rs:100-102 | #7795 |
-| `tilt` | yes | refused by name | none only | app v2/contour.rs:146, app v2/pocket.rs:122-124 | #7796, #7945 |
-| `pass_start` | yes | refused by name | Auto only | app v2/pocket.rs:128-130 | #7794 |
-| `picks` | no | refused by name | no start pick and no exit pick (the old planner takes none either, `PICK_OWED`) | app v2/pocket.rs:131-133 | #3325, #7794 |
+| `stepdown` | yes | planned | the level ladder | motion pocket_v2.rs:224 | #7786 |
+| `feed` | yes | planned | the feed of the rings and the lap | motion pocket_v2.rs:258 | #7786 |
+| `plunge_feed` | yes | planned | the feed of the helix | motion pocket_v2.rs:258 | #7786 |
+| `climb` | yes | partly planned | climb; conventional is refused | motion pocket_v2.rs:67-69 | #7795 |
+| `strategy` | yes | partly planned | Offset rings, Waterline, and Auto that resolves to them; Zigzag (also by Auto) and Adaptive are refused | motion pocket_v2.rs:102-116, app v2/pocket.rs:97-99 | #7790 |
+| `entry` | yes | partly planned | Helix; Plunge and Ramp are refused | motion pocket_v2.rs:70-72 | #7794 |
+| `helix_radius` | yes | planned | the radius of the helix entry | motion pocket_v2.rs:218 | #7794 |
+| `links` | yes | partly planned | the ramp angle of the helix, each level and pass link (#7796), the Helix transition; cutter compensation, each other level transition, a helix pitch and each Lead in / Lead out approach setting that is not its default are refused | motion pocket_v2.rs:79-83, motion v2_links.rs:32-52, motion pocket_v2_links.rs:29-36, `planner_compare_pocket::v2_pocket_refuses_each_feature_it_does_not_plan_by_name` | #7792, #7796 |
+| `optimal_load` | yes | planned | the ring step of the Offset rings (`PocketStrategy::steps_by_load`) | motion pocket_v2.rs:236 | #7786 |
+| `blend_turns` | yes | refused by name | off only | motion pocket_v2.rs:73-75 | #7794 |
+| `blend_radius` | yes | ignored | read only with blends, which are refused | motion pocket_v2.rs:64, 73-75 | #7794 |
+| `rest` | yes | refused by name | none only | app v2/pocket.rs:158-160 | #7795 |
+| `corner_relief` | yes | refused by name | the default only | motion pocket_v2.rs:76-78 | #7795 |
+| `tilt` | yes | refused by name | none only | app v2/contour.rs:151, app v2/pocket.rs:155-157 | #7796, #7945 |
+| `pass_start` | yes | refused by name | Auto only | app v2/pocket.rs:161-163 | #7794 |
+| `picks` | no | refused by name | no start pick and no exit pick (the old planner takes none either, `PICK_OWED`) | app v2/pocket.rs:164-166 | #3325, #7794 |
 
 Inputs of the job that are not fields, each refused by name: islands and
-several outlines (motion pocket_v2.rs:226-231, #7791), a rotated WCS (app
-v2/pocket.rs:119-121, `planner_compare_pocket::v2_pocket_refuses_a_rotated_wcs_by_name`,
-#7796), stock above Top of Part (app v2/pocket.rs:136-138, #7795), a DXF
+several outlines (motion pocket_v2.rs:265-273, #7791), a DXF
 sketch source, Boundary settings, 'Do not touch' items and a tool that is
-not a flat end mill (app v2/contour.rs:147-150, #7945). Sharp inside
+not a flat end mill (app v2/contour.rs:152-155, #7945). Sharp inside
 corners: #7792. The entry arcs as G2/G3: #7438.
+A rotated WCS is planned (#7796,
+`planner_compare_pocket_frames::v2_pocket_under_a_rotated_wcs_neither_gouges_nor_leaves_stock`).
+Stock above Top of Part is planned: the levels start at the stock top (#7793,
+`planner_compare_pocket_stock::v2_pocket_plans_its_levels_from_the_true_stock_top`).
 
 ## 2D Adaptive
 
-No V2 planner of 2D Adaptive is on `main`. The wiring is #7798 (PR #7894).
+V2 plans one closed, star-shaped pocket outline of arcs without islands with
+the Spiral method, a helix entry and a finish lap (#7798). Each option that it
+does not plan is refused by name. Each gap issue names the parameters that it
+plans.
 
 | Parameter | Old planner | V2 | What V2 does | Law, test or code | Issue |
 |---|---|---|---|---|---|
-| `stepover` | no | not wired | the old planner steps by `optimal_load`; `stepover` must be above 0 and changes no path (`PocketStrategy::steps_by_load`) | - | #7798 |
-| `stock_to_leave` | yes | not wired | - | - | #7801 |
-| `clearance_z` | yes | not wired | - | - | #7798 |
-| `retract_z` | yes | not wired | - | - | #7798 |
-| `top_z` | yes | not wired | - | - | #7798, #7801 |
-| `bottom_z` | yes | not wired | - | - | #7798 |
-| `stepdown` | yes | not wired | - | - | #7798 |
-| `feed` | yes | not wired | - | - | #7798 |
-| `plunge_feed` | yes | not wired | - | - | #7798 |
-| `climb` | yes | not wired | - | - | #7801 |
-| `entry` | yes | not wired | - | - | #7801 |
-| `helix_radius` | yes | not wired | - | - | #7801 |
-| `links` | yes | not wired | - | - | #7802 |
-| `optimal_load` | yes | not wired | - | - | #7798 |
-| `method` | yes | not wired | - | - | #7799 |
-| `troch` | yes | not wired | - | - | #7799 |
-| `blend_turns` | yes | not wired | - | - | #7801 |
-| `blend_radius` | yes | not wired | - | - | #7801 |
-| `rest` | yes | not wired | - | - | #7801 |
-| `corner_relief` | yes | not wired | - | - | #7801 |
-| `tilt` | yes | not wired | - | - | #7802 |
-| `pass_start` | yes | not wired | - | - | #7801 |
-| `picks` | yes | not wired | the old planner takes a start pick; an exit pick is refused by name (#3327) | - | #7801 |
+| `stepover` | no | ignored | 2D Adaptive steps by `optimal_load` on either planner; `stepover` changes no path (`PocketStrategy::steps_by_load`) | motion adaptive_v2.rs:63 | #7798 |
+| `stock_to_leave` | yes | refused by name | 0 only | motion adaptive_v2.rs:86-88 | #7801 |
+| `clearance_z` | yes | planned | the rapid plane, and the air above each level for the helix | motion adaptive_v2.rs:255 | #7798 |
+| `retract_z` | yes | ignored | V2 makes no retract hop between passes | motion adaptive_v2.rs:75 | #7802 |
+| `top_z` | yes | planned | the first level | `planner_compare_adaptive::v2_adaptive_of_a_round_pocket_neither_gouges_nor_leaves_stock_nor_overloads` | #7798, #7801 |
+| `bottom_z` | yes | planned | the last level | `planner_compare_adaptive::v2_adaptive_of_a_round_pocket_neither_gouges_nor_leaves_stock_nor_overloads` | #7798 |
+| `stepdown` | yes | planned | the level ladder | motion adaptive_v2.rs:260 | #7798 |
+| `feed` | yes | planned | the feed of the spiral and the lap | motion adaptive_v2.rs:311 | #7798 |
+| `plunge_feed` | yes | planned | the feed of the helix | motion adaptive_v2.rs:311 | #7798 |
+| `climb` | yes | partly planned | climb; conventional is refused | motion adaptive_v2.rs:83-85 | #7801 |
+| `entry` | yes | partly planned | Helix; the other entries are refused | motion adaptive_v2.rs:89-91 | #7801 |
+| `helix_radius` | yes | planned | the radius of the helix entry | motion adaptive_v2.rs:251 | #7801 |
+| `links` | yes | partly planned | as for 2D Pocket: the ramp angle of the helix, the Clearance and Auto level link, the Clearance and Retract pass link; each other setting is refused | motion v2_links.rs:15-52, motion adaptive_v2.rs:98-100 | #7802 |
+| `optimal_load` | yes | planned | the load that the spiral holds; the measured load of the moves is checked against it | `planner_compare_adaptive::v2_adaptive_of_a_round_pocket_neither_gouges_nor_leaves_stock_nor_overloads` | #7798 |
+| `method` | yes | partly planned | Spiral; Trochoidal is refused | motion adaptive_v2.rs:229-232 | #7799 |
+| `troch` | yes | ignored | read only with Trochoidal, which is refused | app v2/pocket.rs:52-53 | #7799 |
+| `blend_turns` | yes | refused by name | off only | motion adaptive_v2.rs:92-94 | #7801 |
+| `blend_radius` | yes | ignored | read only with blends, which are refused | motion adaptive_v2.rs:80 | #7801 |
+| `rest` | yes | refused by name | none only | app v2/pocket.rs:158-160 | #7801 |
+| `corner_relief` | yes | refused by name | the default only | motion adaptive_v2.rs:95-97 | #7801 |
+| `tilt` | yes | refused by name | none only | app v2/pocket.rs:155-157 | #7802 |
+| `pass_start` | yes | refused by name | Auto only | app v2/pocket.rs:161-163 | #7801 |
+| `picks` | yes | refused by name | no start pick and no exit pick | app v2/pocket.rs:164-166 | #7801 |
 
 Inputs of the job that are not fields: straight walls, outlines that are
 not star-shaped, islands and several outlines (#7800), and a rotated WCS,

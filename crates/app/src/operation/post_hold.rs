@@ -55,9 +55,9 @@ pub fn post_hold(world: &World, entity: &Entity) -> PostHold {
 
 /// What a hold is computed from, read in place (no clone of the path or
 /// the operation; the chip pair's judgement is not part of it, see `PostHoldCache`): the operation's stamp, suppression, review notes, move
-/// count and cached warnings, and the modified time of the post file its
-/// setup mounts (the live recheck reads that file's rotary order, and an
-/// edit outside the app bumps no revision). The first-traverse revision
+/// count and cached warnings, and the content digest of the post script its
+/// setup mounts (#8490: the live recheck reads that file's text, and an edit
+/// outside the app can keep its modified time). The first-traverse revision
 /// also tracks changes made directly to its world inputs (#5886).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HoldInputs {
@@ -66,7 +66,7 @@ pub struct HoldInputs {
     pub review: usize,
     pub moves: usize,
     pub cached: usize,
-    pub post_file: Option<(u64, u32)>,
+    pub post_digest: Option<[u8; 32]>,
     pub first_traverse_revision: u64,
 }
 
@@ -79,17 +79,9 @@ pub fn hold_inputs(world: &World, entity: &Entity) -> HoldInputs {
     let (moves, cached) = model::with_toolpath(world, entity, |tp| (tp.path.len(), tp.warnings.len())).unwrap_or((0, 0));
     HoldInputs {
         stamp, suppressed, review, moves, cached,
-        post_file: post_file_time(world, setup.as_deref()),
+        post_digest: super::first_traverse_entry::mounted_script_digest(world, setup.as_deref()),
         first_traverse_revision: super::first_traverse_live::cache_revision(world),
     }
-}
-
-/// The modified time of the post file a setup mounts, if it mounts a file.
-fn post_file_time(world: &World, setup: Option<&str>) -> Option<(u64, u32)> {
-    let crate::schema::PostRef::File(path) = crate::setup_mount::post_of(world, setup) else { return None };
-    let at = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
-    let d = at.duration_since(std::time::UNIX_EPOCH).ok()?;
-    Some((d.as_secs(), d.subsec_nanos()))
 }
 
 /// The status word of an operation row: the generation status, except

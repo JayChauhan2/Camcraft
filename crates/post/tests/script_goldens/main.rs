@@ -18,7 +18,10 @@ mod script_centroid_dry_run;
 mod script_centroid_refusals;
 #[path = "script_centroid/smoothing.rs"]
 mod script_centroid_smoothing;
+#[path = "script_centroid/trailing_zeroes.rs"]
+mod script_centroid_trailing_zeroes;
 mod script_doosan_dnm;
+mod script_doosan_puma_lathe;
 mod script_fanuc;
 mod script_fanuc_lathe;
 mod script_fluidnc;

@@ -200,8 +200,10 @@ mod arc_wall;
 mod arc_wall_plane;
 mod c_steel;
 mod chain_steel;
+pub mod clearance;
 mod contact;
 mod crossing;
+mod crossing_apart;
 mod crossing_arcs;
 mod crossing_joint;
 mod crossing_meet;
@@ -212,10 +214,12 @@ mod excess;
 mod facet_grid;
 mod fine_bore;
 mod finish;
-pub use finish::rotary_ball_leave;
+pub use finish::{finish_ball_leave, rotary_ball_leave};
 // #7409: law (f) against the part grown by a rotary ball program's allowance.
 #[cfg(test)]
 mod finish_leave_tests;
+#[cfg(test)]
+mod finish3d_leave_tests;
 mod first_traverse;
 mod first_traverse_posed;
 // #3525: a cut deeper than the flute length, named by its cause.
@@ -263,6 +267,10 @@ mod reach_points;
 mod reach_reference;
 #[cfg(test)]
 mod reach_tests;
+#[cfg(test)]
+mod reach_letter_tests;
+#[cfg(test)]
+mod reach_letter_probe;
 #[cfg(test)]
 mod failed_slice_tests;
 mod sample_grid;
@@ -345,7 +353,7 @@ pub use excess::{band_growth, excess_floor, excess_floor_for, strict_floor, PROM
 pub use first_traverse::{box_top, first_traverse_low, first_traverse_low_swept, swept_top, SweptSteel};
 pub use first_traverse_posed::{first_traverse_low_posed, posed_top, PosedTurn, PosedWork};
 pub use live_traverse::{live_first_traverse, LiveHit, LiveSolids, LiveStart, LiveUnjudged};
-pub use nc_rapids::{RapidStockOut, StockRapidSection, simulate_and_check_rapids, simulate_stock_and_spindle};
+pub use nc_rapids::{PlungeChain, PlungeFault, PlungeTool, RapidStockOut, StockRapidSection, simulate_and_check_rapids, simulate_stock_and_spindle};
 pub use entry_advice::{AdvisedEntry, entry_advice};
 pub use types::{FallbackCause, FixturePart, Mode, VerifyContext, Warning};
 pub use warning::{EnvelopeOver, EnvelopeUnjudgedWhy};
