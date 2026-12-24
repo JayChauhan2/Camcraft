@@ -297,6 +297,7 @@ fn stamp_full(
     // sweep can hold an old path or a false gouge under `OpStatus::Ok`: Stale once.
     super::stamp_deburr_holder::salt(world, tool_name, params, &mut h);
     super::stamp_deburr::write(params, &mut h);
+    super::stamp_8191::write(params, &mut h); // #8191: the march's chord cap
     // #2848: a rotary op's picks named the whole model before. A path
     // cached under that reading is stale until the op is generated again.
     if matches!(src, SrcRef::Selection(_))

@@ -353,6 +353,7 @@ pub mod sim_lathe_body;
 // #6895: test documents for the crates above app (feature `testkit`).
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
+pub mod request;
 pub mod units;
 pub use camcraft_sim::verify;
 // #645: the viewport view preferences (#727's name toggle), per user.
