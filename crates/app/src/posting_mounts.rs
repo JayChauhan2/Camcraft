@@ -248,7 +248,8 @@ pub(super) fn post_mounts_with(
 ) -> Result<Vec<PostedMount>, Refusal> {
     // A dry run of an explicit script would still write: refuse it by name.
     if !write && explicit.is_some() { return Err("A dry post of an explicit script is not supported".into()); }
-    refuse_per_op(world, "one file per mount").and_then(|()| super::preview::option_conflicts(world))?; // #7054
+    refuse_per_op(world, "one file per mount")?;
+    super::preview::option_conflicts(world)?; // #7054
     // #1532: "One file per setup" writes each setup as its own mount's file.
     let mounts = super::setup_change::split(world, program_mounts(world, explicit.is_none()));
     if mounts.len() > 1 && match explicit {
@@ -300,7 +301,7 @@ fn post_each(
     }
     // #8435: validate stream inputs before the gate and build each
     // mount's joined record stream only after the gate passes.
-    let prepared = super::prepare_streams(world, explicit.is_none())?;
+    let prepared = super::prepare_streams(world, explicit.is_none()).map_err(|why| Refusal::of_walk(world, why))?;
     // #1190: each mount's own script opens only what a lathe may run;
     // #1232: and writes only for a machine kind it serves.
     let mut unserved = Vec::new();
@@ -331,7 +332,7 @@ fn post_each(
         report.add(GateProblemKind::SharedOffsetWord, wcs_slot::shared_word_problems_in(world, Some(&m.setups), false));
     }
     if !report.problems.is_empty() {
-        return Err(format!("post blocked - {}", report.problems.join("; ")).into());
+        return Err(Refusal::by_gate("post blocked", &report));
     }
     let dir = out_path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let program = out_path.file_stem().and_then(|s| s.to_str()).unwrap_or("program");
