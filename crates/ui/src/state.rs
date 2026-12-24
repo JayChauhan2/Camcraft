@@ -18,7 +18,7 @@ use crate::shortcut_keys::chord;
 
 use camcraft_app::commands::{
     ActivateSetup, SetSetupRelative, SetSetupStockSource, AddTool, HolderPick, ApplyCuttingData, ChangeOperationKind, ChangeTool, CommandError, CreateOperation,
-    ClearToolpath, DeleteEntity, DeleteFixture, DeleteOperation, DeleteSetup, DeleteTool,
+    ClearToolpath, DeleteFixture, DeleteOperation, DeleteSetup, DeleteTool,
     EditOperationLinks, EditOperationParams, History,
     MoveModel, PasteOperation, MarkOperationReviewed, RenameOperation, ReorderOperation, RepairModel,
     SetFixtureFixed, SetOperationSetup, SetToolNumber, SetUnits, SetWcsOrigin,
@@ -2037,23 +2037,7 @@ impl State {
             CommandKind::PostProgramFolder(dir) => self.post(PostRequest::PerOp { dir, program: self.program_name() }),
             CommandKind::Undo => self.apply_undo(),
             CommandKind::Redo => self.apply_redo(),
-            CommandKind::DeleteSelected => {
-                let names = self.selected_names();
-                let mut done = 0usize;
-                for name in names {
-                    match DeleteEntity::new(&self.world, &name) {
-                        Ok(command) => {
-                            self.history.execute(&self.world, command);
-                            done += 1; self.clear_reason("Delete");
-                        }
-                        Err(err) => self.fail("Delete", "delete failed", err.to_string()),
-                    }
-                }
-                if done > 0 {
-                    self.doc_version += 1; self.drop_gone_picks();
-                    *self.status = format!("deleted {done} model(s)");
-                }
-            }
+            CommandKind::DeleteSelected => self.delete_selected_entities(),
             CommandKind::Select(name) => self.select(name.as_deref()),
             CommandKind::ModelGroup(action) => self.run_model_group_action(action),
             CommandKind::FrameAll => self.frame_all(),
@@ -2063,14 +2047,7 @@ impl State {
             CommandKind::ResolveUnsaved(choice) => self.resolve_unsaved(choice),
             CommandKind::ResolveMachineMode(switch) => crate::machine_modes::resolve_machine_mode(self, switch),
             CommandKind::ResolveStepUnits(unit) => self.resolve_step_units(unit),
-            CommandKind::DeleteByName(name) => match DeleteEntity::new(&self.world, &name) {
-                Ok(command) => {
-                    self.history.execute(&self.world, command);
-                    self.doc_version += 1;
-                    *self.status = format!("deleted {name}");
-                }
-                Err(err) => self.refuse(ErrorScope::Setup, format!("delete failed: {err}")),
-            },
+            CommandKind::DeleteByName(name) => self.delete_by_name(&name),
             CommandKind::DuplicateModel(name) => self.run_duplicate_model(&name),
             CommandKind::SetStock { shape, pos, yaw_deg } => self.dispatch_set_stock_yaw(shape, pos, yaw_deg),
             CommandKind::SetStockPose { shape, pos, rot } => self.dispatch_set_stock(shape, pos, rot),
