@@ -17,7 +17,7 @@ use camcraft_post::post::{dump, engine, Dump};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-const LINUXCNC: &str = include_str!("../../../../assets/posts/linuxcnc.cps");
+pub(super) const LINUXCNC: &str = include_str!("../../../../assets/posts/linuxcnc.cps");
 const MACHINE_JSON: &str = include_str!("../../../../assets/machines/3axis-vmc.mch");
 
 fn repo(rel: &str) -> PathBuf {
@@ -237,7 +237,7 @@ fn active_comment_guard_catches_spaced_keywords_and_pyreload() {
 }
 
 /// `None` is a section that names no pallet. A token is the PARAM value as text (`"P1"` or `0`).
-fn pallet_sections(pallets: &[Option<&str>]) -> String {
+pub(super) fn pallet_sections(pallets: &[Option<&str>]) -> String {
     let base = simple_stream();
     pallets
         .iter()
@@ -249,7 +249,7 @@ fn pallet_sections(pallets: &[Option<&str>]) -> String {
         .join("\n")
 }
 
-fn with_changer(yes: bool) -> Value {
+pub(super) fn with_changer(yes: bool) -> Value {
     let mut m: Value = serde_json::from_str(MACHINE_JSON).expect("machine json");
     if yes {
         m["general"] = json!({ "pallet_changer": true });
@@ -257,7 +257,7 @@ fn with_changer(yes: bool) -> Value {
     m
 }
 
-fn m60_lines(program: &str) -> usize {
+pub(super) fn m60_lines(program: &str) -> usize {
     program.lines().filter(|l| l.trim() == "M60").count()
 }
 
@@ -313,8 +313,11 @@ fn pallet_change_emits_m60_after_retract_and_refuses_without_changer_or_retract(
     assert!(err_third.contains("two-pallet shuttle"), "{err_third}");
 
     let back = pallet_sections(&[Some("\"P1\""), Some("\"P2\""), Some("\"P1\"")]);
-    let back_out = engine::run_with(LINUXCNC, &m_yes, &back, &json!({ "retractMode": "g28" }))
-        .expect("shuttle return posts");
+    // #8617: the default M30 end shuttles back to P2, so this program is
+    // refused there (pallet_program_refuses_an_m30_end_off_its_first_pallet).
+    // Under M2 it ends on P1 and posts, with the two M60s of the shuttle trip.
+    let back_out = engine::run_with(LINUXCNC, &m_yes, &back, &json!({ "retractMode": "g28", "programEnd": "M2" }))
+        .expect("shuttle return posts under M2");
     assert_eq!(m60_lines(&back_out.program), 2, "{}", back_out.program);
 
     // 7. A program that names a pallet on only some sections is refused, either order.
@@ -336,8 +339,10 @@ fn pallet_change_emits_m60_after_retract_and_refuses_without_changer_or_retract(
     assert_eq!(m60_lines(&zero_out.program), 1, "{}", zero_out.program);
 
     let same = pallet_sections(&[Some("\"P1\""), Some("\"P1\"")]);
-    let same_out = engine::run_with(LINUXCNC, &m_yes, &same, &json!({ "retractMode": "g28" }))
-        .expect("same pallet posts");
+    // #8617: under the default M30 end the shuttle moves the pallet away from
+    // P1, so this program is refused there; under M2 it ends on P1 and posts.
+    let same_out = engine::run_with(LINUXCNC, &m_yes, &same, &json!({ "retractMode": "g28", "programEnd": "M2" }))
+        .expect("same pallet posts under M2");
     assert_eq!(m60_lines(&same_out.program), 0, "{}", same_out.program);
 
     let none = pallet_sections(&[None, None]);

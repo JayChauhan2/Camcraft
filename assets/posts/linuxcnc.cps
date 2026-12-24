@@ -590,6 +590,10 @@ function onParameter(name, value) {
     if (value !== null && value !== undefined && String(value) !== "") {
       curPallet = String(value);
       curPalletSet = true;
+      // #8617: the last name stated before a section is the pallet that
+      // section runs on. The start note is written at that section
+      // (onSection), not here: a program may state two names before one
+      // section, and the note must name the pallet the section runs on.
     }
   }
 }
@@ -785,6 +789,7 @@ function unloadManual(lift) {
 var curPallet = "", lastPallet = "";
 var curPalletSet = false, lastPalletSet = false, hadPalletSection = false;
 var shuttleA = "", shuttleB = ""; // the two names a two-pallet shuttle may hold
+var startPallet = "", startPalletNote = false; // #8617: the pallet the first section runs on (full name), and the note that says it
 function onSection() {
   // M60 has no pallet number. Write it only after the retract, and only for a
   // change between the two named pallets. Each other case is refused by name.
@@ -809,6 +814,19 @@ function onSection() {
       block(["M60"]);
       loadedTool = null;
     }
+  }
+  // #8617: the start note names the pallet to load at cycle start, once, on
+  // a pallet-changer machine, at the first section that states one. It names
+  // the pallet THIS section runs on - the last PARAM Pallet stated before it -
+  // so two stated names before one section do not mislead. Only the note is
+  // cleaned (a parenthesis would end the comment early and its other text
+  // becomes program words); startPallet keeps the full name for the end
+  // comparison in onClose.
+  if (!startPalletNote && curPalletSet && !hadPalletSection
+      && typeof machine !== "undefined" && machine.palletChanger) {
+    startPallet = curPallet;
+    startPalletNote = true;
+    note("LOAD PALLET " + clean(startPallet) + " AT CYCLE START");
   }
   hadPalletSection = true;
   lastPalletSet = curPalletSet;
@@ -1770,6 +1788,18 @@ function onClose() {
   var u = endUnitsWord();
   if (u) block([u]);
   writeEndProgramLines();
-  block([optStr("programEnd", "M30") === "M2" ? "M2" : "M30"]);
+  // #8617: M30 shuttles the pallet once, M2 does not. The program must end on
+  // the pallet it started on: under M2 the machine holds the last stated
+  // pallet, under M30 the other pallet of the two-pallet shuttle. A program
+  // that ends anywhere else is refused by name, never posted silently.
+  var endWord = optStr("programEnd", "M30") === "M2" ? "M2" : "M30";
+  if (startPalletNote && hadPalletSection) {
+    var endName = lastPallet;
+    if (endWord === "M30") endName = shuttleB === "" ? "" : (lastPallet === shuttleA ? shuttleB : shuttleA);
+    if (endName !== startPallet) {
+      throw new Error("the program does not end on its first pallet: after the " + endWord + " end the machine holds " + (endName === "" ? "another pallet" : endName) + ", but its first pallet is " + startPallet + " - M30 shuttles the pallet, M2 does not");
+    }
+  }
+  block([endWord]);
   if (optBool("percentDelimiters", false)) writeln("%");
 }

@@ -52,6 +52,7 @@ mod lathe_sub_ceiling;
 mod lathe_sub_mirror;
 mod lathe_sub_spindle;
 mod linuxcnc_manual_load; // #7144: a hand-loaded tool gets stops, never M6
+mod linuxcnc_pallet_start_note; // #8617: the pallet start note and the end-on-first-pallet check
 mod linuxcnc_post;
 mod mach3_post;
 mod note_active_words; // #8170: one ACTIVE rule for note() on every guarded post
