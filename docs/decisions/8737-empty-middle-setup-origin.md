@@ -98,3 +98,47 @@ carried-origin concern, which the issue itself names.
 **What it would cost to change later.** Moving the module back is a move of
 one file plus the two call-site prefixes; the walk and the helper have no
 other caller.
+## #8737 - the walk checks the sim's own neighbours on the way to the target
+
+**What was decided.** The rework of the first entry replaces its check
+mechanism. The entered list comes from `active_program::active` (the
+operations of the program; a suppressed operation is in the document and
+not in the program), filtered to the setups before the target in program
+order (`setup::rank`). The `behind -> target` hop check of the first
+entry is removed: the sim does not take that hop as an adjacency. After
+the walk settles on the origin, the carry edges the sim verifies on the
+way to the target - every neighbouring pair of `entered + [target]` from
+the origin on - must each be `stock_sim_carry::carry::entry` Carry,
+else the carried read refuses (fail closed). The declaration-driven
+walk of a program without operations keeps its own edge check (#8681).
+The `entered_setups` helper is gone; the walk is the only place that
+builds the list.
+
+**Why.** Review 6501659140 (m3-tbacon, head 99525782e, safety floor)
+found two BLOCKERs: the skip verified a hop the simulation does not
+take, so a job that generates on `main` was refused; and a setup whose
+operations are all suppressed still counted as entered, keeping the two
+blocks of #8737 different. The review gave one rule that closes the
+class: build the list of entered setups before the target from the
+operations of the active program, add the target, and check each pair of
+neighbours in that list as `stock_sim_carry::walk` does. This entry
+implements exactly that rule.
+
+**Considered and dropped.**
+- *Keep the `behind -> target` hop check beside the neighbour checks*:
+  that hop is precisely what the sim does not take; keeping it refuses
+  valid jobs on `main` (BLOCKER 1). Dropped.
+- *Count suppressed operations as entered*: the old list came from
+  `setup::operation_order`, which counts a suppressed operation, so its
+  setup stood as a step the sim never enters (BLOCKER 2). Dropped; the
+  list now comes from `active_program::active`.
+- *Use the planned cut list instead of the program operations*: the
+  divergence noted in the first entry (a probe-only middle counts as
+  entered here) stays as it is; settling it would run `plan_program` on
+  the hot heights path. Dropped, as in the first entry.
+
+**What it would cost to change later.** The whole change is one function
+(`carried_origin::walk`); reverting restores the first entry's
+mechanism. The contract is pinned by the review's mutation run: with the
+skip switched off, the two named tests go red (run of 2026-12-25 00:18Z,
+roots binary `files_s`); restored, both green.

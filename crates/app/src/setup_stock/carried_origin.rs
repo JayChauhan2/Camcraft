@@ -10,23 +10,11 @@ use flecs_ecs::prelude::World;
 use crate::setup;
 use crate::setup_stock::{StockSource, effective, previous};
 
-/// The setups the program enters: the effective setup of each program
-/// operation (#8737). A setup with no operation is never a step of the
-/// program sim's walk (`stock_sim_carry::step_setups`), so it cuts
-/// nothing and passes through what it received.
-fn entered_setups(world: &World) -> Vec<String> {
-    crate::setup::operation_order(world)
-        .into_iter()
-        .filter_map(|(_, e)| crate::model::operation_of(world, &e))
-        .filter_map(|op| crate::setup::effective(world, op.setup.as_deref()))
-        .collect()
-}
-
 /// The carried origin of a `StockSource::FromPrevious` setup: the setup
 /// whose own stock block the carried read stands on, with the target
 /// setup. `None` when the setup uses its own stock or the carried chain
 /// has no end. `require_valid_carry` refuses when a carry edge the
-/// program sim verifies is not a carry.
+/// program sim verifies on the way to the target is not a carry.
 pub(super) fn walk(
     world: &World,
     setup: Option<&str>,
@@ -38,24 +26,29 @@ pub(super) fn walk(
     }
     // #8737: a setup the program never enters is not a step of the
     // program sim's walk (`stock_sim_carry::step_setups`): it cuts
-    // nothing and passes through what it received. The walk steps over
-    // it to the setup the program last entered, and the carry verified
-    // on the jump is the one the sim verifies: the edge from the setup
-    // behind to the target. A program without operations keeps the
-    // declaration-driven stop (#8681): there the empty setup stands,
-    // and the sim stops on its own copy too.
-    let entered = entered_setups(world);
-    let limit = setup::names(world).len();
+    // nothing and passes through what it received, so the walk steps
+    // over it to the setup the program last entered. The skip applies
+    // while the program has operations; a program without them keeps
+    // the declaration-driven stop (#8681): there the empty setup
+    // stands, and the sim stops on its own copy too. A suppressed
+    // operation is in the document and not in the program
+    // (`active_program`), so its setup is no step either.
+    let active = crate::active_program::active(world);
+    let skip = !active.is_empty();
+    let order = setup::names(world);
+    let at = setup::rank(&order, Some(target.as_str()));
+    // The setups the program enters before the target, in program order.
+    let entered: Vec<String> = active
+        .into_iter()
+        .filter_map(|(_, e)| crate::model::operation_of(world, &e))
+        .filter_map(|op| setup::effective(world, op.setup.as_deref()))
+        .filter(|s| setup::rank(&order, Some(s.as_str())) < at)
+        .collect();
+    let limit = order.len();
     let mut cur = target.clone();
     for _ in 0..limit {
-        if !entered.is_empty() && !entered.contains(&cur) {
+        if skip && !entered.contains(&cur) {
             let Some(behind) = previous(world, &cur) else { break };
-            if require_valid_carry {
-                match crate::stock_sim::carry::entry(world, Some(&behind), Some(&target)) {
-                    Ok(crate::stock_sim::carry::Entry::Carry(_)) => {}
-                    _ => return None,
-                }
-            }
             cur = behind;
             continue;
         }
@@ -65,16 +58,44 @@ pub(super) fn walk(
             break;
         }
         let prev = previous(world, &cur)?;
-        if require_valid_carry {
-            match crate::stock_sim::carry::entry(world, Some(&prev), Some(&cur)) {
-                Ok(crate::stock_sim::carry::Entry::Carry(_)) => {}
-                _ => return None,
-            }
+        // #8681: the declaration-driven walk of a program without
+        // operations - the read stands on the edges of that chain, and
+        // each one is verified as a carry here.
+        if !skip && require_valid_carry
+            && !matches!(
+                crate::stock_sim::carry::entry(world, Some(prev.as_str()), Some(cur.as_str())),
+                Ok(crate::stock_sim::carry::Entry::Carry(_))
+            )
+        {
+            return None;
         }
         cur = prev;
     }
     if cur == target || effective(world, &cur) == Some(StockSource::FromPrevious) {
         return None;
+    }
+    // The carry edges the program sim verifies on the way to the target
+    // are the neighbours of the list the program enters before the
+    // target, with the target added - never a hop of the declaration
+    // chain the sim does not take as adjacent. Each of those edges must
+    // be a carry: a clip or a new block on the way makes the carried
+    // read stand on a block the sim never gave the target, so the read
+    // refuses (fail closed). An edge before the origin leaves the
+    // origin's own block untouched and is not read.
+    if require_valid_carry && skip {
+        let mut list = entered;
+        list.push(target.clone());
+        let from = list.iter().position(|s| s == &cur).unwrap_or(0);
+        for pair in list[from..].windows(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            if a == b {
+                continue;
+            }
+            match crate::stock_sim::carry::entry(world, Some(a.as_str()), Some(b.as_str())) {
+                Ok(crate::stock_sim::carry::Entry::Carry(_)) => {}
+                _ => return None,
+            }
+        }
     }
     Some((cur, target))
 }
