@@ -90,6 +90,17 @@ fn tmp(tag: &str, ext: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("camcraft-logging-{tag}-{}.{ext}", std::process::id()))
 }
 
+/// #8886: no other test file shares this process. While one subscriber is
+/// registered, tracing gives a new callsite the interest of the thread that
+/// reaches it first, so a test without a subscriber could mute a line that
+/// `logged` waits for.
+#[test]
+fn the_logging_tests_have_a_test_binary_of_their_own() {
+    let exe = std::env::current_exe().expect("the test binary");
+    let name = file_of(&exe);
+    assert!(name.starts_with("logging-"), "tests/logging.rs runs in {name}, a binary that other test files share");
+}
+
 #[test]
 fn save_generate_and_post_each_name_what_they_did() {
     let project_path = tmp("save", "camproj");

@@ -1,0 +1,11 @@
+## #8886 - the logging tests have a test binary of their own again
+
+**Decided.** `crates/app/tests/logging.rs` leaves the root `tests/roots/files_i_to_l.rs` and gets its own `[[test]]` target `logging` in `crates/app/Cargo.toml`. A new test in the file, `the_logging_tests_have_a_test_binary_of_their_own`, reads the name of its test binary (`std::env::current_exe`) and fails when the file runs in a binary that other test files share. Because the file now has `current_exe`, the roots check `roots_tests::a_file_that_a_gate_list_names_or_that_needs_its_process_is_not_rooted` of `xtask` also refuses to root it again.
+
+**Why.** `logged()` sets a subscriber for its own thread only. `tracing-core` (0.1.36) keeps one interest for each callsite in the process. While only one dispatcher is registered, it takes a new callsite's interest from the default subscriber of the thread that reaches the callsite first (`Rebuilder::JustOne`). A test of another file in the same binary, on a thread with no subscriber, that reaches `generated` first while `logged()` runs caches "never" for that line, and the logging test then misses it. This is the red step of #8886. A scratch test that lets a thread without a subscriber generate a face while `logged()` waits loses every line of the generation in `files_i_to_l`. #6303 had kept this file alone in its binary for this reason (#2595). #7004 rooted it: its marker check looks for `set_global_default`, and this file reaches it only through `camcraft_app::logging::init()`. In its own binary, each thread that reaches the lines the file waits for holds a debug subscriber of `logged()`.
+
+**Dropped.**
+- One subscriber for the whole process that sends each event to the buffer of the thread that asked (the other option in the issue): in a shared root it changes process-wide state for each other file of the root, which #7004 puts in a target of its own anyway. It also makes each event of the other tests pass a dynamic filter.
+- A new marker for `logging::init` in the roots check: `xtask/` is a process file. The `current_exe` pin uses the marker that the check already has.
+
+**What it would cost to change later.** Low: the `[[test]]` entry, the two root lines and the pin test. A later change that roots the file again (for example with one subscriber for the whole process) removes the pin test in the same change.

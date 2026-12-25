@@ -160,6 +160,10 @@ name = "klartext_builtin"
 [[test]]
 name = "large_models"
 
+# #8886: tracing caches a callsite's interest per process, so no other test file may share this binary.
+[[test]]
+name = "logging"
+
 [[test]]
 name = "mcp"
 
