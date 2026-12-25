@@ -47,6 +47,7 @@ fn params(h: BoreHole, spring_pass: bool) -> BoreParams {
         through_allowance: 1.0,
         clearance_z: 10.0,
         retract_z: Some(5.0),
+        r_z: None,
         feed: FEED,
         plunge_feed: 200.0,
         climb: true,

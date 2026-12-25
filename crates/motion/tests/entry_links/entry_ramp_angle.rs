@@ -121,6 +121,7 @@ fn bore_path(entry_angle: f64, climb: bool) -> Toolpath {
         through_allowance: 0.0,
         clearance_z: 5.0,
         retract_z: None,
+        r_z: None,
         feed: FEED,
         plunge_feed: PLUNGE,
         climb,

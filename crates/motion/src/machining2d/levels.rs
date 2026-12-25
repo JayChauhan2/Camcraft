@@ -196,6 +196,10 @@ pub(super) struct Motion {
     pub(super) air: Option<super::air_entry::AirRoom>,
     /// #6482: known stock footprint in XY (`None`: every plunge is over stock).
     pub(super) stock_footprint: Option<Region>,
+    /// #9020: the plane the ladder's first entry traverses at; `None` is
+    /// clearance. A bore's later hole is entered from the plane that the
+    /// holes link at.
+    pub(super) enter_z: Option<f64>,
 }
 
 impl Motion {
@@ -229,6 +233,7 @@ impl Motion {
             ring_links: None,
             air: None,
             stock_footprint: None,
+            enter_z: None,
         }
     }
 
@@ -439,7 +444,7 @@ pub(super) fn walk_one_level(
         let mat_top = ws.above;
         let lv = LevelWalk { passes, pass, walk, z, prev_z, mat_top, lift_mat_top, prev_center };
         if ws.first {
-            let dove = descend(b, m.entry, false, center, &lv, m.clearance_z, m);
+            let dove = descend(b, m.entry, false, center, &lv, m.enter_z.unwrap_or(m.clearance_z), m);
             ws.st.begin_level(dove);
         } else if ws.last_cut_z == Some(z) {
             if let Some(Some(ret)) = m.micro.get(pi) {

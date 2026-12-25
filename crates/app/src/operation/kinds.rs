@@ -2636,8 +2636,9 @@ pub fn retype_params(cur: &OpParams, kind: usize) -> OpParams {
     // #5613: a fresh Drill (from `seed_params` or `quick_params`, where `cur`
     // carries no top plane) puts its R plane a clear gap above the model top
     // instead of on the face (`R0.`). Retyping from a depth op keeps its top.
+    // #9020: a fresh Bore reads its R plane too, so it takes the same gap.
     if top_of(cur).is_none()
-        && let OpParams::Drill { top_z, .. } = &mut out
+        && let OpParams::Drill { top_z, .. } | OpParams::Bore { top_z, .. } = &mut out
     {
         *top_z = Height::of(HeightReference::TopOfModel, crate::drilling::DEFAULT_R_CLEARANCE);
     }

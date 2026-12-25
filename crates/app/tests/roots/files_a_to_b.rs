@@ -79,6 +79,8 @@ mod f0_bore_facet_sagitta;
 mod f0_bore_helical;
 #[path = "../bore_pass_start.rs"]
 mod f0_bore_pass_start;
+#[path = "../bore_r_plane.rs"]
+mod f0_bore_r_plane;
 #[path = "../box_pick.rs"]
 mod f0_box_pick;
 #[path = "../break_through.rs"]

@@ -274,6 +274,7 @@ fn bore_params(holes: Vec<BoreHole>, dia: f64) -> BoreParams {
         through_allowance: 1.0,
         clearance_z: 5.0,
         retract_z: None,
+        r_z: None,
         feed: 800.0,
         plunge_feed: 200.0,
         climb: true,

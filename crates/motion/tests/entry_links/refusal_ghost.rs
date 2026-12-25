@@ -154,6 +154,7 @@ fn bore_over(holes: Vec<camcraft_motion::machining2d::BoreHole>) -> Result<Toolp
         through_allowance: 0.5,
         clearance_z: 5.0,
         retract_z: Some(2.0),
+        r_z: None,
         feed: 500.0,
         plunge_feed: 100.0,
         climb: true,

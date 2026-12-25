@@ -200,6 +200,7 @@ fn a_bore_whose_stepdown_spans_the_depth_cuts_one_level() {
         through_allowance: 0.0,
         clearance_z: 20.0,
         retract_z: None,
+        r_z: None,
         feed: 500.0,
         plunge_feed: 250.0,
         climb: true,

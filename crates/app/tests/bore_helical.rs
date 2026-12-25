@@ -103,9 +103,9 @@ fn the_issue_counterbore_is_one_helix_and_never_plunges_into_the_block() {
         assert_eq!(first_solid_plunge(&path, 3.0, &SOLID), None, "{tool}: an axial plunge into the block");
         assert!(path.moves.iter().all(|m| m.kind != MoveKind::Plunge), "{tool}: the helix posts no plunge");
         let arcs = path.moves.iter().filter(|m| m.arc.is_some() && m.to.z < m.from.z).count();
-        // 9 mm (7 deep and the 2 mm plunge height) at 1 mm per turn, in
-        // half turns.
-        assert_eq!(arcs, 18, "{tool}: nine turns of helix in half-turn arcs");
+        // 7 mm from the R plane on the block's top (#9020: the helix
+        // starts at R) at 1 mm per turn, in half turns.
+        assert_eq!(arcs, 14, "{tool}: seven turns of helix in half-turn arcs");
         let low = path.moves.iter().filter(|m| m.kind != MoveKind::Rapid).map(|m| m.to.z).fold(f64::INFINITY, f64::min);
         assert!((low - FLOOR).abs() < 1e-6, "{tool}: the helix bottoms at the floor: {low}");
     }

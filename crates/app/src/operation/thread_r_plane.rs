@@ -14,6 +14,8 @@
 //! height resolves only at generate, where the kernel asks), and
 //! [`judge`] refuses a rapid whose end the stock left by the program
 //! ahead still stands over - the plane would end the rapid inside it.
+//! The Bore (#9020) reads the same R plane, the same door and the same
+//! stock judge ([`judge_bore`]).
 
 use crate::cl::{MoveKind, Toolpath};
 use crate::drilling::Hole;
@@ -52,13 +54,29 @@ pub(super) fn door(top_z: Height, features: &[Hole], external: bool) -> Option<S
 /// is left to the way-in laws ([`super::thread_entry`]), which refuse
 /// both by name, and to verify's rapid law.
 pub(super) fn judge(path: &Toolpath, tool_r: f64, prior: Option<&Dexel>) -> Result<(), GenError> {
+    dives(path, tool_r, prior, |_| true, ("thread mill", "thread"))
+}
+
+/// [`judge`] for the Bore (#9020): only the rapids down that end on the R
+/// plane `r_z`. A lower ring level dives into the column that the bore
+/// itself cut, which the prior grid does not hold; its column is the
+/// first dive's, judged at R.
+pub(super) fn judge_bore(path: &Toolpath, r_z: f64, tool_r: f64, prior: Option<&Dexel>) -> Result<(), GenError> {
+    dives(path, tool_r, prior, |z| (z - r_z).abs() <= Z_SLACK, ("boring cutter", "bore"))
+}
+
+/// The vertical rapids down of `path` whose end `at` takes, judged
+/// against the prior grid; `names` are the tool and the operation that
+/// the refusal names.
+fn dives(path: &Toolpath, tool_r: f64, prior: Option<&Dexel>, at: impl Fn(f64) -> bool, names: (&str, &str)) -> Result<(), GenError> {
     let Some(dex) = prior else {
         return Ok(());
     };
+    let (tool, op) = names;
     let cols = Columns::of_grid(dex);
     for m in path.moves.iter().filter(|m| m.kind == MoveKind::Rapid) {
         let (dx, dy) = (m.to.x - m.from.x, m.to.y - m.from.y);
-        if dx.hypot(dy) > 1e-9 || m.to.z >= m.from.z {
+        if dx.hypot(dy) > 1e-9 || m.to.z >= m.from.z || !at(m.to.z) {
             continue;
         }
         let Some(top) = crate::verify::prior_surface(&cols, Point2::new(m.to.x, m.to.y), tool_r) else {
@@ -66,7 +84,7 @@ pub(super) fn judge(path: &Toolpath, tool_r: f64, prior: Option<&Dexel>) -> Resu
         };
         if top > m.to.z + Z_SLACK {
             return Err(GenError::Invalid(format!(
-                "the rapid down to the R plane ends at z {:.3} at ({:.3}, {:.3}), inside the stock the program ahead leaves standing at z {top:.3} over the thread mill there - raise the R plane (feed starts here) to z {top:.3} or above, or machine that stock away before the thread",
+                "the rapid down to the R plane ends at z {:.3} at ({:.3}, {:.3}), inside the stock the program ahead leaves standing at z {top:.3} over the {tool} there - raise the R plane (feed starts here) to z {top:.3} or above, or machine that stock away before the {op}",
                 m.to.z, m.to.x, m.to.y
             )));
         }
@@ -121,6 +139,21 @@ mod tests {
         // Unknown is the way-in laws' to refuse.
         assert!(judge(&path(20.0), 3.0, None).is_ok());
     }
+    /// #9020: the Bore's judge reads its dives onto the R plane only. A
+    /// lower level's dive lands in the column the bore cut itself, which
+    /// the prior grid still holds as stock.
+    #[test]
+    fn the_bore_judges_only_its_dives_onto_the_r_plane() {
+        let msg = judge_bore(&path(20.0), 20.0, 3.0, Some(&block(22.0, 2.5))).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(msg.contains("ends at z 20.000") && msg.contains("standing at z 22.000 over the boring cutter there"), "{msg}");
+        assert!(msg.contains("raise the R plane (feed starts here) to z 22.000") && msg.ends_with("before the bore"), "{msg}");
+        let mut lower = path(22.0);
+        lower.moves.push(Move::new(MoveKind::Rapid, Point3::new(0.0, 0.0, 30.0), Point3::new(0.0, 0.0, 15.0), None));
+        assert!(judge_bore(&lower, 22.0, 3.0, Some(&block(22.0, 2.5))).is_ok(), "a dive under R is not the prior grid's");
+        assert!(judge(&lower, 3.0, Some(&block(22.0, 2.5))).is_err(), "the thread's judge reads every dive");
+        assert!(judge_bore(&path(20.0), 20.0, 3.0, None).is_ok(), "unknown is verify's rapid law's");
+    }
+
     /// The operation door's "pitch not stated yet" branch (a new Thread
     /// on a single-form mill) still asks the R-plane door: a fixed R
     /// plane under the hole's top is refused when the operation is made,

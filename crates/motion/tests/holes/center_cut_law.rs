@@ -269,6 +269,7 @@ fn a_tool_that_is_not_centre_cutting_never_plunges_into_a_bore_or_circular() {
                 through_allowance: 0.5,
                 clearance_z: 25.0,
                 retract_z: Some(15.0),
+                r_z: None,
                 feed: 500.0,
                 plunge_feed: 100.0,
                 climb: true,

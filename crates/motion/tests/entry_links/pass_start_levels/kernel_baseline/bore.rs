@@ -25,6 +25,7 @@ fn params() -> BoreParams {
         through_allowance: 0.0,
         clearance_z: 5.0,
         retract_z: None,
+        r_z: None,
         feed: 500.0,
         plunge_feed: 250.0,
         climb: true,

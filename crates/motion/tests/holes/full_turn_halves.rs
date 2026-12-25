@@ -135,6 +135,7 @@ fn bore_writes_each_full_turn_as_two_halves() {
             through_allowance: 1.0,
             clearance_z: 10.0,
             retract_z: Some(5.0),
+            r_z: None,
             feed: 600.0,
             plunge_feed: 200.0,
             climb: true,

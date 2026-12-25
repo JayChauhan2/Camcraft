@@ -34,6 +34,7 @@ fn params_c(h: BoreHole, dia: f64, corner: f64, leave: f64) -> BoreParams {
         through_allowance: 1.0,
         clearance_z: 5.0,
         retract_z: None,
+        r_z: None,
         feed: 800.0,
         plunge_feed: 200.0,
         climb: true,

@@ -31,6 +31,7 @@
 
 use crate::cl::{MoveKind, PathBuilder, Toolpath};
 use crate::entry::{Entry3D, helix_radius_refusal};
+use crate::feed_start::FeedStart;
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 use crate::links::Links;
@@ -41,7 +42,7 @@ use super::bore_helix::{self, BoreStrategy};
 use super::circular::circular_flat::CircularDisk;
 use super::circular::{ring_chords, ring_loop, ring_walk};
 use super::face::GenError;
-use super::levels::{Cert, Motion, run_level_walks};
+use super::levels::{Cert, Motion, WalkState, walk_one_level};
 use super::pass_start::{PassStart, StartSide};
 use super::ring_links::RingLinks;
 
@@ -73,9 +74,14 @@ impl BoreHole {
 
 /// The boring ride's numbers. One ladder per hole, holes hopped at
 /// `retract_z` (or clearance) the way the pocket family hops islands.
+/// The path starts and ends at clearance.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BoreParams {
     pub holes: Vec<BoreHole>,
+    /// #9020: the R plane ("R plane (feed starts here)"): the rapid down
+    /// to each hole stops here and the feed starts here. `None` starts
+    /// the feed at the plunge height over each hole's top.
+    pub r_z: Option<f64>,
     pub tool_diameter: f64,
     /// The cutter's corner radius: 0 for a square end mill, between 0
     /// and `tool_diameter / 2` for a bull nose, half the diameter for a
@@ -111,6 +117,12 @@ pub struct BoreParams {
 }
 
 impl BoreParams {
+    /// The plane the holes link at: the retract plane, held under
+    /// clearance (the ladder's own hop plane).
+    pub(super) fn link_z(&self) -> f64 {
+        self.retract_z.unwrap_or(self.clearance_z).min(self.clearance_z)
+    }
+
     pub(super) fn validate(&self) -> Result<(), GenError> {
         let mut finite = [
             self.tool_diameter,
@@ -127,6 +139,7 @@ impl BoreParams {
         .into_iter()
         .all(f64::is_finite);
         finite &= self.retract_z.is_none_or(f64::is_finite);
+        finite &= self.r_z.is_none_or(f64::is_finite);
         finite &= self.holes.iter().all(BoreHole::all_finite);
         if !finite {
             return Err(GenError::Invalid("parameters must be finite".into()));
@@ -168,6 +181,25 @@ impl BoreParams {
             .fold(f64::NEG_INFINITY, f64::max);
         if self.retract_z.is_some_and(|rz| rz < top) {
             return Err(GenError::Invalid("retract plane sits inside the material".into()));
+        }
+        if let Some(r) = self.r_z {
+            if r > self.link_z() + 1e-9 {
+                return Err(GenError::Invalid(format!(
+                    "the R plane at z {r} stands above the {} mm plane the holes link at - lower the R plane (feed starts here) or raise the retract plane",
+                    self.link_z()
+                )));
+            }
+            // The rapid stops at R, so R under a hole's top would rapid
+            // into it. Refused by name, never clamped (#1212's law).
+            if let Some(h) = self.holes.iter().find(|h| r < h.top_z - 1e-9) {
+                return Err(GenError::invalid_at(
+                    format!(
+                        "the R plane at z {r} is below the top of the hole at ({}, {}) at z {} - the rapid down to R would run into it; raise the R plane (feed starts here) to z {} or above",
+                        h.xy.x, h.xy.y, h.top_z, h.top_z
+                    ),
+                    Point3::new(h.xy.x, h.xy.y, h.top_z),
+                ));
+            }
         }
         self.links.validate().map_err(|e| GenError::Invalid(e.into()))?;
         // #4704: the one helix law, for the entry too (it read only the
@@ -279,7 +311,8 @@ pub fn bore_started(p: &BoreParams, pass_start: PassStart) -> Result<Toolpath, G
         b.note(note);
     }
 
-    for h in &p.holes {
+    let link_z = p.link_z();
+    for (hi, h) in p.holes.iter().enumerate() {
         let rc = h.radius - (r + p.stock_to_leave);
         // Air below the floor for a through hole; the cycles' exit
         // allowance, in the ride's own words.
@@ -344,42 +377,66 @@ pub fn bore_started(p: &BoreParams, pass_start: PassStart) -> Result<Toolpath, G
             rings: count,
         });
         let zs = super::equal_steps::cut_levels_for(h.top_z, &p.links.approach,bottom, p.stepdown).map_err(|e| e.with_ghost_moves(b.moves()))?;
+        // #9020: the first hole is entered from clearance, a later one
+        // from the plane the holes link at.
+        let enter_z = (hi > 0).then_some(link_z);
         // Each hole's own ladder and entry surface (M11.3 B): a fresh
         // motion per hole, so no hole reads another's top of cut.
-        let mut hole = Motion::new(p.clearance_z, p.retract_z, p.feed, p.plunge_feed);
-        if p.entry != Entry3D::Plunge {
-            hole = hole
-                .with_entry(p.entry, p.helix_radius)
-                .with_arc_radius(p.tool_diameter);
-        }
-        // #1665: the bore is a ring ladder. Its ramp entry rides the first
-        // cut (the radial sweep) at the ramp angle, never the chord from
-        // the last ring start to the centre, which is only one ring radius
-        // long and so descends at up to 84 deg on a small hole.
-        let mut hole = hole
-            .with_arc_radius(p.tool_diameter)
-            .with_links(p.links, p.helix_radius)
-            .with_ring_zig();
-        // The user chose a ramp or a helix: a small ring takes the many legs its
-        // angle needs. A plunge bore keeps the 64-leg law, so a cutter that may
-        // not plunge into solid is still refused by name (#1036), not ramped.
-        if p.entry != Entry3D::Plunge {
-            hole = hole.with_zig_legs(crate::links::MAX_BORE_ZIG_LEGS);
-        }
-        if h.top_z.is_finite() {
-            hole.top_z = h.top_z.min(hole.clearance_z);
-        }
-        let hole = hole.with_ring_links(Some(ring_links));
+        let motion = |links: Links| {
+            let mut hole = Motion::new(p.clearance_z, p.retract_z, p.feed, p.plunge_feed);
+            if p.entry != Entry3D::Plunge {
+                hole = hole
+                    .with_entry(p.entry, p.helix_radius)
+                    .with_arc_radius(p.tool_diameter);
+            }
+            // #1665: the bore is a ring ladder. Its ramp entry rides the first
+            // cut (the radial sweep) at the ramp angle, never the chord from
+            // the last ring start to the centre, which is only one ring radius
+            // long and so descends at up to 84 deg on a small hole.
+            let mut hole = hole
+                .with_arc_radius(p.tool_diameter)
+                .with_links_and_feed_start(links, p.helix_radius)
+                .with_ring_zig();
+            // The user chose a ramp or a helix: a small ring takes the many legs its
+            // angle needs. A plunge bore keeps the 64-leg law, so a cutter that may
+            // not plunge into solid is still refused by name (#1036), not ramped.
+            if p.entry != Entry3D::Plunge {
+                hole = hole.with_zig_legs(crate::links::MAX_BORE_ZIG_LEGS);
+            }
+            if h.top_z.is_finite() {
+                hole.top_z = h.top_z.min(hole.clearance_z);
+            }
+            hole.enter_z = enter_z;
+            hole.with_ring_links(Some(ring_links.clone()))
+        };
+        let mut links = p.links;
+        links.approach.feed_start = FeedStart::Auto;
+        let hole = motion(links);
+        // #9020: the first level's rapid stops at the R plane and its
+        // feed (a plunge, a ramp or a helix) starts there. A lower level
+        // re-enters over the floor above as before.
+        let first = p.r_z.map(|r| {
+            let mut at_r = links;
+            at_r.approach.plunge_height = (r - h.top_z).max(0.0);
+            at_r.approach.feed_start = FeedStart::AbsoluteZ(r);
+            motion(at_r)
+        });
 
-        // The cross between holes is `run_level_walks`' own first-entry
-        // law: it lifts to clearance, positions over the dive point,
-        // and only then opens the ladder - the same motion the pocket
-        // posts between its islands, so no second hop is added here.
-        run_level_walks(&mut b, &passes, &zs, &hole, Some(&runs), cert.as_ref(), cert.as_ref());
-        // Close this hole at the clearance plane so the next hole's
-        // hop (or the path's end) starts from a safe Z.
+        // The cross between holes is the ladder's own first-entry law: it
+        // traverses at the plane it enters from, positions over the dive
+        // point, and only then opens the ladder - the same motion the
+        // pocket posts between its islands, so no second hop is added here.
+        let mut ws = WalkState::new(hole.top_z);
+        for (i, &z) in zs.iter().enumerate() {
+            let m = if i == 0 { first.as_ref().unwrap_or(&hole) } else { &hole };
+            walk_one_level(&mut b, z, &passes, Some(&runs), m, cert.as_ref(), cert.as_ref(), None, &mut ws);
+        }
+        ws.finish(&mut b, &hole);
+        // Close this hole at the plane the holes link at, so the next
+        // hole's cross starts from a safe Z; the path ends at clearance.
+        let up = if hi + 1 == p.holes.len() { p.clearance_z } else { link_z };
         let cur = b.at();
-        b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, p.clearance_z), None);
+        b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, up), None);
     }
 
     finished(b.finish())

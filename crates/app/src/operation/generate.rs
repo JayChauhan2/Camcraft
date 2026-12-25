@@ -3930,6 +3930,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         stepped: h.stepped,
                     })
                     .collect(),
+                // #9020: the stated R plane is where the rapid down to each
+                // hole stops and the feed begins; the kernel refuses it
+                // under a hole's top or over the link plane.
+                r_z: hl.top,
                 tool_diameter: d,
                 // #1556: the corner sets the reach at a through floor.
                 corner_radius: tool.corner_r,
@@ -3948,6 +3952,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 // #2830: rings or one helix per hole.
                 strategy: *strategy,
             }, *pass_start)?;
+            // #9020: no rapid down to the R plane ends in the stock the
+            // program ahead leaves.
+            if let Some(r) = hl.top {
+                super::thread_r_plane::judge_bore(&path, r, d * 0.5, verify_prior.get())?;
+            }
             (region, path)
         }
         // M2.4 C, #894: helical thread milling with a thread mill

@@ -182,13 +182,15 @@ fn pt(x: f64, y: f64, z: f64) -> Point3 {
 }
 
 /// Helical boring over a validated hole list. Each hole: rapid over the
-/// helix start at clearance, rapid down to the plunge height over the
-/// material, one helix to the floor (arcs of at most half a turn), the
-/// floor circle (and the spring pass), a feed to the centre, a rapid up
-/// to clearance.
+/// helix start (at clearance for the first hole, at the plane the holes
+/// link at for a later one), rapid down to the R plane (#9020) or else
+/// the plunge height over the material, one helix to the floor (arcs of
+/// at most half a turn), the floor circle (and the spring pass), a feed
+/// to the centre, a rapid up to the link plane (clearance after the
+/// last hole).
 pub(super) fn ride(p: &BoreParams, spring_pass: bool) -> Result<Toolpath, GenError> {
     let r = p.tool_diameter * 0.5;
-    let hop = p.retract_z.unwrap_or(p.clearance_z);
+    let hop = p.link_z();
     let a = &p.links.approach;
     // The helix is each hole's descent, and its floor circle is the cut
     // out of it: the entry engagement limit scales both (the ladders' own
@@ -198,18 +200,24 @@ pub(super) fn ride(p: &BoreParams, spring_pass: bool) -> Result<Toolpath, GenErr
     let sense = if p.climb { 1.0 } else { -1.0 };
     let mut b = PathBuilder::approached(Point3::new(0.0, 0.0, p.clearance_z));
 
-    for h in &p.holes {
+    for (hi, h) in p.holes.iter().enumerate() {
         let rc = h.radius - (r + p.stock_to_leave);
         let bottom = if h.through { h.floor_z - p.through_allowance } else { h.floor_z };
         // The material top over this hole: its entry, or the stock over
         // it when the application knows the stock stands higher (#2004).
         let top = a.stock_top.map_or(h.top_z, |s| s.max(h.top_z));
-        // The helix starts in the air: the plunge height over the
-        // material, never over the hop plane (0 starts it at the hop).
-        let z0 = if a.plunge_height > 0.0 { (top + a.plunge_height).min(hop) } else { hop };
+        // The helix starts in the air: at the R plane (validated between
+        // the hole's top and the link plane), else the plunge height over
+        // the material, never over the hop plane (0 starts it at the hop).
+        let z0 = match p.r_z {
+            Some(rz) => rz,
+            None if a.plunge_height > 0.0 => (top + a.plunge_height).min(hop),
+            None => hop,
+        };
         let at = |theta: f64, z: f64| pt(h.xy.x + rc * (sense * theta).cos(), h.xy.y + rc * (sense * theta).sin(), z);
         let start = at(0.0, z0);
-        b.push(MoveKind::Rapid, Point3::new(start.x, start.y, p.clearance_z), None);
+        let over = if hi == 0 { p.clearance_z } else { hop };
+        b.push(MoveKind::Rapid, Point3::new(start.x, start.y, over), None);
         b.push(MoveKind::Rapid, start, None);
 
         // The helix: a continuous descent of `stepdown` per turn, in arcs
@@ -241,7 +249,8 @@ pub(super) fn ride(p: &BoreParams, spring_pass: bool) -> Result<Toolpath, GenErr
         }
         // Off the wall to the centre (cleared: rc <= floor reach), then up.
         b.push(MoveKind::Feed, pt(h.xy.x, h.xy.y, bottom), Some(p.feed));
-        b.push(MoveKind::Rapid, Point3::new(lattice(h.xy.x), lattice(h.xy.y), p.clearance_z), None);
+        let up = if hi + 1 == p.holes.len() { p.clearance_z } else { hop };
+        b.push(MoveKind::Rapid, Point3::new(lattice(h.xy.x), lattice(h.xy.y), up), None);
     }
     if let Some(n) = a.engagement_note()
         && !p.holes.is_empty()

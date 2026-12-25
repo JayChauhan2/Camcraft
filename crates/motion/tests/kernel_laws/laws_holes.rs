@@ -102,6 +102,7 @@ fn bore_readings_of_the_old_planner() {
             through_allowance: 0.0,
             clearance_z: 10.0,
             retract_z: Some(2.0),
+            r_z: None,
             feed: 1000.0,
             plunge_feed: 300.0,
             climb: true,

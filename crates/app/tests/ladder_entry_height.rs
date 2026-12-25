@@ -144,7 +144,9 @@ fn pocket() -> OpParams {
 }
 
 /// A milled bore of a 16 mm hole inside the square one, mouth Z 20: the
-/// ladder's top is the hole's `entry_z`, not the op's top height.
+/// ladder's top is the hole's `entry_z`, not the op's top height. Its R
+/// plane stands 2 mm over the mouth, so the entry rapid ends at Z 22
+/// (#9020).
 fn bore() -> OpParams {
     OpParams::Bore {
         entry: camcraft_app::machining3d::Entry3D::Plunge,
@@ -154,7 +156,7 @@ fn bore() -> OpParams {
         links: camcraft_app::links::Links::PLANAR,
         clearance_z: Height::fixed(40.0),
         retract_z: None,
-        top_z: Height::fixed(MOUTH),
+        top_z: Height::fixed(MOUTH + 2.0),
         bottom_z: None,
         stock_to_leave: 0.0,
         stepdown: 5.0,

@@ -17,10 +17,14 @@ pub const SWARF_TOLERANCE_MAX: f64 = 1.0;
 impl OpParams {
     /// The by-name refusal the command doors (create, edit, paste,
     /// retype) hold an operation to: [`Self::stored_refusal`], then the
-    /// swarf tolerance bound.
+    /// swarf tolerance bound, then a Bore's fixed R plane under a hole's
+    /// top (#9020; a referenced plane is the kernel's to refuse).
     #[must_use]
     pub fn named_refusal(&self) -> Option<String> {
-        self.stored_refusal().or_else(|| self.swarf_tolerance_refusal())
+        self.stored_refusal().or_else(|| self.swarf_tolerance_refusal()).or_else(|| match self {
+            OpParams::Bore { top_z, holes, .. } => crate::operation::thread_r_plane::door(*top_z, holes, false),
+            _ => None,
+        })
     }
 
     /// The refusal of a swarf tolerance above [`SWARF_TOLERANCE_MAX`], by

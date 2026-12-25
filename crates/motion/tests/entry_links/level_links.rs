@@ -312,6 +312,7 @@ fn bore_params(links: Links) -> BoreParams {
         through_allowance: 0.5,
         clearance_z: CLEAR,
         retract_z: Some(HOP),
+        r_z: None,
         feed: 500.0,
         plunge_feed: 100.0,
         climb: true,

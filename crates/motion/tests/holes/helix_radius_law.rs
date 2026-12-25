@@ -72,6 +72,7 @@ fn bp(entry: Entry3D, links: Links, helix_radius: f64) -> BoreParams {
         through_allowance: 0.5,
         clearance_z: 10.0,
         retract_z: None,
+        r_z: None,
         feed: 500.0,
         plunge_feed: 100.0,
         climb: true,
