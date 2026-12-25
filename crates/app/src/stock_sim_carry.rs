@@ -174,6 +174,45 @@ pub(crate) fn entry(world: &flecs_ecs::prelude::World, from: Option<&str>, to: O
     }
 }
 
+/// The answer the walk gives when the program enters setup `to` from
+/// setup `from`: [`entry`]'s verdict, plus the machine check a clip
+/// carries (#404). One function for the sim's walk and for every reader
+/// of the carried stock (#8790), so a hop can never get two answers.
+///
+/// # Errors
+/// As [`entry`], plus the machine change of a clip: the clip keeps what
+/// the earlier setup left standing, so it hands material across and
+/// refuses between two setups on different machines. A new block hands
+/// nothing across and may start on another machine.
+pub(crate) enum Hop {
+    /// The body moves through the transform.
+    Carry(CarryTurn),
+    /// One machine's clip to the new setup's stock.
+    Clip,
+    /// A new block (#320): the target starts from its own stock.
+    NewBlock,
+}
+
+pub(crate) fn hop(
+    world: &flecs_ecs::prelude::World,
+    from: Option<&str>,
+    to: Option<&str>,
+) -> Result<Hop, String> {
+    match entry(world, from, to)? {
+        Entry::Carry(turn) => Ok(Hop::Carry(turn)),
+        Entry::Clip => {
+            // #404: material never crosses a machine change. The carry
+            // refuses in `carry_turn`; the clip hands material across
+            // too, so it refuses here.
+            if let (Some(from), Some(to)) = (from, to) {
+                one_machine(world, from, to)?;
+            }
+            Ok(Hop::Clip)
+        }
+        Entry::NewBlock => Ok(Hop::NewBlock),
+    }
+}
+
 /// The line a verdict carries when the program turns the carried stock
 /// onto a new tool axis - side-on (#874) or tilted (#5435): the first
 /// such setup change, named with its turn, and what the verdict then
@@ -251,19 +290,11 @@ pub(crate) fn walk(
         if eff != frame {
             let cut = &planned[block_start..end];
             spanned = true;
-            match entry(world, frame.as_deref(), eff.as_deref())? {
-                Entry::Clip => {
-                    // #404: material never crosses a machine change. The
-                    // carry refuses in `carry_turn`; the clip keeps what the
-                    // earlier setup left standing, so it hands material
-                    // across too and refuses here. A new block hands nothing
-                    // across, so it may start on another machine.
-                    if let (Some(from), Some(to)) = (frame.as_deref(), eff.as_deref()) {
-                        one_machine(world, from, to)?;
-                    }
+            match hop(world, frame.as_deref(), eff.as_deref())? {
+                Hop::Clip => {
                     clip_to_setup_stock(&mut held, world, eff.as_deref(), min_r)?;
                 }
-                Entry::Carry(turn) => {
+                Hop::Carry(turn) => {
                     // #874, #5435: a read along the new tool axis (side-on
                     // or tilted) can hide a gouge cut so far.
                     if turn.re_read() {
@@ -272,7 +303,7 @@ pub(crate) fn walk(
                     }
                     held = Held::Carried(held.into_carried(world, origin.as_deref())?.carry_through(&turn)?);
                 }
-                Entry::NewBlock => {
+                Hop::NewBlock => {
                     let verdict = judge(world, &held, &frame, cut, &mut bore_credits, measure)?;
                     super::gouge_cell::keep(&mut left, verdict, &frame, block_start..end);
                     if let Some(left) = &mut left && left.cell.ops.start == block_start {

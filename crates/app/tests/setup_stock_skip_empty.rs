@@ -7,13 +7,16 @@
 //! Gate map (#8737): covers app::setup_stock (carried_origin::walk, carried_origin_stock,
 //! effective_stock_aabb, incoming), app::stock_sim (carry walk, step_setups), app::setup_align,
 //! app::commands, app::operation.
+//! The #8790 rework pins live here too: the suppressed middle Face (row P1),
+//! the long carry chain (P2), the clip edge on one machine (P3) and the
+//! machine change with no entered setup (G1 and its control).
 //! Lane shape: all tests here run in seconds.
 
 use flecs_ecs::prelude::World;
 
 use camcraft_app::commands::{
-    ActivateSetup, AddTool, AlignPartToSetup, CreateOperation, CreateSetup, GenerateOperation, History,
-    ImportModel, RegenerateProgram, SetSetupStockSource, SetStock,
+    ActivateSetup, AddTool, AlignPartToSetup, CreateOperation, CreateSetup, EditOperationParams, GenerateOperation,
+    History, ImportModel, RegenerateProgram, SetSetupMachine, SetSetupStockSource, SetStock,
 };
 use camcraft_app::geometry::{Point3, cube};
 use camcraft_app::model;
@@ -247,4 +250,288 @@ fn entered_middle_setup_stops_the_carry_at_its_own_block() {
     assert_eq!(origin, "Setup2", "the program enters Setup2: it stops the carry");
     assert!(near(eff.min.x, -20.0, 1e-6) && near(eff.max.x, 20.0, 1e-6), "X -20..20: {eff:?}");
     assert!(near(eff.min.z, -5.0, 1e-6) && near(eff.max.z, 10.0, 1e-6), "Setup2's own block Z -5..10: {eff:?}");
+}
+
+/// #8790 rework, row P1: Setup2 holds one suppressed Face. A suppressed
+/// operation is in the document and not in the program
+/// (`active_program`), so Setup2 is no step of the walk: the origin stays
+/// on Setup1's grown 90x70 block, the block the sim cuts, never Setup2's
+/// stale 60x60 copy.
+#[test]
+fn suppressed_middle_face_does_not_stop_the_carry() {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(
+        &world,
+        ImportModel::from_mesh("part", cube(Point3::new(-30.0, -30.0, 0.0), Point3::new(30.0, 30.0, 16.0))),
+    );
+    let tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("tool");
+    h.execute(&world, AddTool::new(&world, TOOL, tool).expect("add tool"));
+
+    // Setup1: a 60x60 box stock and a Face.
+    h.execute(&world, CreateSetup::new(&world, Some("Setup1"), None).expect("Setup1"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("activate Setup1"));
+    let at1 = Location { pos: Point3::new(0.0, 0.0, -2.0), ..Default::default() };
+    h.execute(
+        &world,
+        SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 26.0 }, at1).expect("stock1"),
+    );
+    h.execute(
+        &world,
+        CreateOperation::new(&world, "Face1", TOOL, SrcRef::Stock, face(Height::fixed(30.0), Height::fixed(16.0)))
+            .expect("Face1"),
+    );
+    h.execute(&world, GenerateOperation::new(&world, "Face1").expect("gen Face1"));
+    assert!(fresh(&world, "Face1"), "Face1 generates on the 60x60 stock");
+
+    // Setup2 from Setup1 with one Face, generated, then suppressed.
+    h.execute(&world, CreateSetup::new(&world, Some("Setup2"), Some("Setup1")).expect("Setup2"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
+    h.execute(
+        &world,
+        CreateOperation::new(&world, "Face2", TOOL, SrcRef::Stock, face(Height::fixed(30.0), Height::fixed(16.0)))
+            .expect("Face2"),
+    );
+    h.execute(&world, GenerateOperation::new(&world, "Face2").expect("gen Face2"));
+    h.execute(
+        &world,
+        EditOperationParams::with_suppressed(&world, "Face2", true).expect("suppress Face2"),
+    );
+
+    // Setup1's stock becomes 90x70 at X10; regenerate.
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("activate Setup1"));
+    let at1_new = Location { pos: Point3::new(10.0, 0.0, -2.0), ..Default::default() }; // 90x70 centred at X10: X -35..55
+    h.execute(
+        &world,
+        SetStock::new(&world, StockShape::Box { dx: 90.0, dy: 70.0, dz: 26.0 }, at1_new).expect("grow 90x70"),
+    );
+    h.execute(&world, RegenerateProgram::new(&world));
+    assert!(fresh(&world, "Face1"), "Face1 regenerates on the new stock");
+
+    // Setup3 from Setup1, flipped: the walk steps over Setup2 (its only
+    // operation is suppressed) and stands on Setup1's grown block.
+    h.execute(&world, CreateSetup::new(&world, Some("Setup3"), Some("Setup1")).expect("Setup3"));
+    h.execute(&world, AlignPartToSetup::preset(&world, "Setup3", AlignPreset::FlipX).expect("flip"));
+    let (origin, eff, _) = setup_stock::carried_origin_stock(&world, Some("Setup3")).expect("carried origin");
+    assert_eq!(origin, "Setup1", "the suppressed Face2 is not in the program: Setup2 is no step");
+    assert!(near(eff.min.x, -35.0, 1e-6) && near(eff.max.x, 55.0, 1e-6), "X -35..55: {eff:?}");
+    assert!(near(eff.min.y, -35.0, 1e-6) && near(eff.max.y, 35.0, 1e-6), "Y -35..35: {eff:?}");
+}
+
+/// #8790 rework, row P2: the chain Setup1 cut, Setup2 empty, Setup3
+/// flipped and cut, Setup4 held as Setup1. Every neighbour pair on the
+/// way to Setup4 is a carry, so the read stands on Setup1's block and
+/// the job on Setup4 generates on it.
+#[test]
+fn four_setup_carry_chain_reaches_the_origin_block() {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(
+        &world,
+        ImportModel::from_mesh("part", cube(Point3::new(-30.0, -30.0, 0.0), Point3::new(30.0, 30.0, 16.0))),
+    );
+    let tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("tool");
+    h.execute(&world, AddTool::new(&world, TOOL, tool).expect("add tool"));
+
+    // Setup1: a 60x60 box stock and a Face, cut.
+    h.execute(&world, CreateSetup::new(&world, Some("Setup1"), None).expect("Setup1"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("activate Setup1"));
+    let at1 = Location { pos: Point3::new(0.0, 0.0, -2.0), ..Default::default() };
+    h.execute(
+        &world,
+        SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 26.0 }, at1).expect("stock1"),
+    );
+    h.execute(
+        &world,
+        CreateOperation::new(&world, "Face1", TOOL, SrcRef::Stock, face(Height::fixed(30.0), Height::fixed(16.0)))
+            .expect("Face1"),
+    );
+    h.execute(&world, GenerateOperation::new(&world, "Face1").expect("gen Face1"));
+    assert!(fresh(&world, "Face1"), "Face1 generates on the 60x60 stock");
+
+    // Setup2 from Setup1: empty, no operation. The walk steps over it.
+    h.execute(&world, CreateSetup::new(&world, Some("Setup2"), Some("Setup1")).expect("Setup2"));
+
+    // Setup3 from Setup1, flipped over X, with a Face, cut.
+    h.execute(&world, CreateSetup::new(&world, Some("Setup3"), Some("Setup1")).expect("Setup3"));
+    h.execute(&world, AlignPartToSetup::preset(&world, "Setup3", AlignPreset::FlipX).expect("flip"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup3")).expect("activate Setup3"));
+    h.execute(
+        &world,
+        CreateOperation::new(&world, "Face2", TOOL, SrcRef::Stock, face(Height::fixed(30.0), Height::fixed(16.0)))
+            .expect("Face2"),
+    );
+    h.execute(&world, GenerateOperation::new(&world, "Face2").expect("gen Face2"));
+    assert!(fresh(&world, "Face2"), "Face2 generates on the carried block");
+
+    // Setup4: not linked and the same hold as Setup1, no stock pick. Its
+    // neighbour Setup3 holds the part differently, so Setup4 takes what
+    // the setup before leaves behind.
+    h.execute(&world, CreateSetup::new(&world, Some("Setup4"), None).expect("Setup4"));
+    assert_eq!(
+        setup_stock::effective(&world, "Setup4"),
+        Some(StockSource::FromPrevious),
+        "the flipped neighbour makes Setup4 carry"
+    );
+    let (origin, eff, _) = setup_stock::carried_origin_stock(&world, Some("Setup4")).expect("carried origin");
+    assert_eq!(origin, "Setup1", "the walk crosses the empty Setup2 and the entered Setup3 to Setup1");
+    // Setup4 holds the part the same way as Setup1: the transform is the
+    // identity, so the block reads as Setup1's own 60x60.
+    assert!(near(eff.min.x, -30.0, 1e-6) && near(eff.max.x, 30.0, 1e-6), "X -30..30: {eff:?}");
+    assert!(near(eff.min.y, -30.0, 1e-6) && near(eff.max.y, 30.0, 1e-6), "Y -30..30: {eff:?}");
+    assert!(near(eff.min.z, -2.0, 1e-6) && near(eff.max.z, 24.0, 1e-6), "Z -2..24: {eff:?}");
+
+    // The job on Setup4 generates on the carried block.
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup4")).expect("activate Setup4"));
+    h.execute(
+        &world,
+        CreateOperation::new(&world, "Face3", TOOL, SrcRef::Stock, face(Height::fixed(30.0), Height::fixed(16.0)))
+            .expect("Face3"),
+    );
+    h.execute(&world, GenerateOperation::new(&world, "Face3").expect("gen Face3"));
+    assert!(fresh(&world, "Face3"), "Face3 generates on Setup1's block");
+}
+
+/// #8790 rework, row P3 (BLOCKER candidate 1 of the pre-read): Setup1
+/// cut, Setup2 empty and flipped, Setup3 held as Setup1. Setup1 and
+/// Setup3 hold the part the same way, so the sim enters Setup3 from
+/// Setup1 by a clip on one machine (`stock_sim_carry::walk` checks the
+/// machine, then clips). The pair loop accepts that edge as the sim
+/// takes it and the job on Setup3 generates on Setup1's block. Before
+/// the rework the loop accepted only a carry: the job was refused
+/// "no stock: set it up in Setup first" in a chain whose stock is
+/// Setup1's.
+#[test]
+fn same_hold_clip_edge_is_not_refused() {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(
+        &world,
+        ImportModel::from_mesh("part", cube(Point3::new(-30.0, -30.0, 0.0), Point3::new(30.0, 30.0, 16.0))),
+    );
+    let tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("tool");
+    h.execute(&world, AddTool::new(&world, TOOL, tool).expect("add tool"));
+
+    // Setup1: a 60x60 box stock and a Face, cut.
+    h.execute(&world, CreateSetup::new(&world, Some("Setup1"), None).expect("Setup1"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("activate Setup1"));
+    let at1 = Location { pos: Point3::new(0.0, 0.0, -2.0), ..Default::default() };
+    h.execute(
+        &world,
+        SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 26.0 }, at1).expect("stock1"),
+    );
+    h.execute(
+        &world,
+        CreateOperation::new(&world, "Face1", TOOL, SrcRef::Stock, face(Height::fixed(30.0), Height::fixed(16.0)))
+            .expect("Face1"),
+    );
+    h.execute(&world, GenerateOperation::new(&world, "Face1").expect("gen Face1"));
+    assert!(fresh(&world, "Face1"), "Face1 generates on the 60x60 stock");
+
+    // Setup2: empty and flipped over X. The walk steps over it.
+    h.execute(&world, CreateSetup::new(&world, Some("Setup2"), None).expect("Setup2"));
+    h.execute(&world, AlignPartToSetup::preset(&world, "Setup2", AlignPreset::FlipX).expect("flip"));
+
+    // Setup3: not linked and the same hold as Setup1, no stock pick. Its
+    // neighbour Setup2 holds the part differently, so Setup3 takes what
+    // the setup before leaves behind; between Setup1 and Setup3 the two
+    // holds are the same, the sim's clip edge.
+    h.execute(&world, CreateSetup::new(&world, Some("Setup3"), None).expect("Setup3"));
+    assert_eq!(
+        setup_stock::effective(&world, "Setup3"),
+        Some(StockSource::FromPrevious),
+        "the flipped neighbour makes Setup3 carry"
+    );
+    let (origin, eff, _) = setup_stock::carried_origin_stock(&world, Some("Setup3")).expect("carried origin");
+    assert_eq!(origin, "Setup1", "the clip edge from Setup1 is the sim's own hop");
+    // Setup3 holds the part the same way as Setup1: the transform is the
+    // identity, so the block reads as Setup1's own 60x60.
+    assert!(near(eff.min.x, -30.0, 1e-6) && near(eff.max.x, 30.0, 1e-6), "X -30..30: {eff:?}");
+    assert!(near(eff.min.y, -30.0, 1e-6) && near(eff.max.y, 30.0, 1e-6), "Y -30..30: {eff:?}");
+    assert!(near(eff.min.z, -2.0, 1e-6) && near(eff.max.z, 24.0, 1e-6), "Z -2..24: {eff:?}");
+
+    // The job on Setup3 generates on the carried block.
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup3")).expect("activate Setup3"));
+    h.execute(
+        &world,
+        CreateOperation::new(&world, "Face3", TOOL, SrcRef::Stock, face(Height::fixed(30.0), Height::fixed(16.0)))
+            .expect("Face3"),
+    );
+    h.execute(&world, GenerateOperation::new(&world, "Face3").expect("gen Face3"));
+    assert!(fresh(&world, "Face3"), "Face3 generates on Setup1's block");
+}
+
+/// #8790 rework, row G1 (BLOCKER candidate 2 of the pre-read): Setup1
+/// has a stock and no operation, Setup2 is flipped, has the Face and
+/// mounts a different machine. The entered list is empty, so before the
+/// rework no edge was checked and the carried read handed out Setup1's
+/// block for a carry `carry_refusal` refuses by name - the Face
+/// generated and posted with no warning. The read now fails closed on
+/// the machine change, like the sim. The control (Setup1 has a Face
+/// too, so the entered list is not empty) was refused in every version:
+/// the pair check catches the machine change there.
+#[test]
+fn machine_change_with_no_entered_setup_is_refused() {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(
+        &world,
+        ImportModel::from_mesh("part", cube(Point3::new(-30.0, -30.0, 0.0), Point3::new(30.0, 30.0, 16.0))),
+    );
+    let tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("tool");
+    h.execute(&world, AddTool::new(&world, TOOL, tool).expect("add tool"));
+
+    // Setup1: the 60x60 box stock, no operation.
+    h.execute(&world, CreateSetup::new(&world, Some("Setup1"), None).expect("Setup1"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("activate Setup1"));
+    let at1 = Location { pos: Point3::new(0.0, 0.0, -2.0), ..Default::default() };
+    h.execute(
+        &world,
+        SetStock::new(&world, StockShape::Box { dx: 60.0, dy: 60.0, dz: 26.0 }, at1).expect("stock1"),
+    );
+
+    // Setup2: flipped, on its own machine, with the Face.
+    h.execute(&world, CreateSetup::new(&world, Some("Setup2"), None).expect("Setup2"));
+    h.execute(&world, AlignPartToSetup::preset(&world, "Setup2", AlignPreset::FlipX).expect("flip"));
+    h.execute(&world, SetSetupMachine::builtin(&world, "Setup2", "VMC 3-axis").expect("Setup2's own machine"));
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup2")).expect("activate Setup2"));
+    h.execute(
+        &world,
+        CreateOperation::new(&world, "Face2", TOOL, SrcRef::Stock, face(Height::fixed(30.0), Height::fixed(16.0)))
+            .expect("Face2"),
+    );
+
+    // The carry is refused by name, and every carried read fails closed.
+    assert!(
+        setup_stock::carry_refusal(&world, "Setup2").is_some(),
+        "the machine change is refused by name"
+    );
+    assert!(
+        setup_stock::carried_origin_stock(&world, Some("Setup2")).is_none(),
+        "refused carry returns None"
+    );
+    assert!(
+        setup_stock::effective_stock_aabb(&world, Some("Setup2")).is_none(),
+        "effective_stock_aabb fails closed"
+    );
+
+    // The control: Setup1 cuts too, so the program enters it and the
+    // entered list is not empty. The machine change is refused the same
+    // way with the pair check on a non-empty list.
+    h.execute(&world, ActivateSetup::new(&world, Some("Setup1")).expect("activate Setup1"));
+    h.execute(
+        &world,
+        CreateOperation::new(&world, "Face1", TOOL, SrcRef::Stock, face(Height::fixed(30.0), Height::fixed(16.0)))
+            .expect("Face1"),
+    );
+    h.execute(&world, GenerateOperation::new(&world, "Face1").expect("gen Face1"));
+    assert!(fresh(&world, "Face1"), "Face1 generates on Setup1's own stock");
+    assert!(
+        setup_stock::carried_origin_stock(&world, Some("Setup2")).is_none(),
+        "control: the machine change is still refused"
+    );
+    assert!(
+        setup_stock::effective_stock_aabb(&world, Some("Setup2")).is_none(),
+        "control: fails closed"
+    );
 }

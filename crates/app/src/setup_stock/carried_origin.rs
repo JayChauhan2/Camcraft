@@ -13,8 +13,9 @@ use crate::setup_stock::{StockSource, effective, previous};
 /// The carried origin of a `StockSource::FromPrevious` setup: the setup
 /// whose own stock block the carried read stands on, with the target
 /// setup. `None` when the setup uses its own stock or the carried chain
-/// has no end. `require_valid_carry` refuses when a carry edge the
-/// program sim verifies on the way to the target is not a carry.
+/// has no end. `require_valid_carry` refuses when an edge the program
+/// sim verifies on the way to the target is not one the sim takes there:
+/// not a carry, and not a clip between two setups on one machine.
 pub(super) fn walk(
     world: &World,
     setup: Option<&str>,
@@ -63,8 +64,8 @@ pub(super) fn walk(
         // each one is verified as a carry here.
         if !skip && require_valid_carry
             && !matches!(
-                crate::stock_sim::carry::entry(world, Some(prev.as_str()), Some(cur.as_str())),
-                Ok(crate::stock_sim::carry::Entry::Carry(_))
+                crate::stock_sim::carry::hop(world, Some(prev.as_str()), Some(cur.as_str())),
+                Ok(crate::stock_sim::carry::Hop::Carry(_))
             )
         {
             return None;
@@ -77,13 +78,23 @@ pub(super) fn walk(
     // The carry edges the program sim verifies on the way to the target
     // are the neighbours of the list the program enters before the
     // target, with the target added - never a hop of the declaration
-    // chain the sim does not take as adjacent. Each of those edges must
-    // be a carry: a clip or a new block on the way makes the carried
-    // read stand on a block the sim never gave the target, so the read
+    // chain the sim does not take as adjacent. The origin the walk
+    // stopped at stands in the list even when no operation runs in it:
+    // without it an empty list holds the target alone and no edge is
+    // checked, so a refused carry would still hand out its block.
+    // Each of those edges must be one the sim takes on that hop: the
+    // answer comes from the sim's own hop function
+    // (`stock_sim_carry::hop`, which the walk calls), so a carry, or a
+    // clip between two setups on one machine, goes on and every other
+    // answer refuses. A new block on the way makes the carried read
+    // stand on a block the sim never gave the target, so the read
     // refuses (fail closed). An edge before the origin leaves the
     // origin's own block untouched and is not read.
     if require_valid_carry && skip {
         let mut list = entered;
+        if !list.contains(&cur) {
+            list.insert(0, cur.clone());
+        }
         list.push(target.clone());
         let from = list.iter().position(|s| s == &cur).unwrap_or(0);
         for pair in list[from..].windows(2) {
@@ -91,8 +102,12 @@ pub(super) fn walk(
             if a == b {
                 continue;
             }
-            match crate::stock_sim::carry::entry(world, Some(a.as_str()), Some(b.as_str())) {
-                Ok(crate::stock_sim::carry::Entry::Carry(_)) => {}
+            match crate::stock_sim::carry::hop(world, Some(a.as_str()), Some(b.as_str())) {
+                Ok(crate::stock_sim::carry::Hop::Carry(_)) => {}
+                // #8790 rework: the sim enters a same-hold setup by a
+                // clip on one machine (#404), and the shared hop answer
+                // is the walk's own - it never differs.
+                Ok(crate::stock_sim::carry::Hop::Clip) => {}
                 _ => return None,
             }
         }
