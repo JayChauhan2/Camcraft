@@ -114,7 +114,7 @@ pub(crate) fn apply(session: &mut Session, request: &Request) -> Result<bool, St
             Ok(true)
         }
         Request::DeleteTool { name } => {
-            let cmd = DeleteTool::new(session.world(), name).map_err(err)?;
+            let cmd = DeleteTool::unused(session.world(), name).map_err(err)?;
             session.execute(cmd);
             Ok(true)
         }
@@ -129,6 +129,7 @@ pub(crate) fn apply(session: &mut Session, request: &Request) -> Result<bool, St
             Ok(true)
         }
         Request::DeleteEntity { name } => {
+            DeleteTool::refuse_if_used(session.world(), name).map_err(err)?;
             let cmd = DeleteEntity::unreferenced(session.world(), name).map_err(err)?;
             session.execute(cmd);
             Ok(true)

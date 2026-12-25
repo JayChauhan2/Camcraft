@@ -363,3 +363,7 @@ mod each_tests;
 #[cfg(test)]
 #[path = "request_8784_tests.rs"]
 mod issue_8784_tests;
+
+#[cfg(test)]
+#[path = "request_8862_tests.rs"]
+mod issue_8862_tests;

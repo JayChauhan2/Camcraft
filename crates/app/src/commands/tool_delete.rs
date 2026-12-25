@@ -102,6 +102,42 @@ impl DeleteTool {
             location: model::transform_of(world, &entity).unwrap_or_default(),
         })
     }
+
+    /// Refuse by name when `name` is a tool that an operation still uses
+    /// (#8862). An unknown name or an entity that is not a tool returns
+    /// `Ok(())`, so [`crate::commands::DeleteEntity`] can check every entity
+    /// without hiding its own not-found or setup refusals.
+    pub fn refuse_if_used(world: &World, name: &str) -> Result<(), CommandError> {
+        let Some(entity) = model::find_by_name(world, name) else {
+            return Ok(());
+        };
+        if !model::is_tool(world, &entity) {
+            return Ok(());
+        }
+        let users: Vec<String> = model::named_entities(world)
+            .into_iter()
+            .filter(|(_, e)| model::operation_of(world, e).is_some_and(|op| op.tool == name))
+            .map(|(n, _)| n)
+            .collect();
+        if let Some(first) = users.first() {
+            let more = match users.len().saturating_sub(1) {
+                0 => String::new(),
+                n => format!(" (and {n} more)"),
+            };
+            return Err(CommandError::Needs(format!(
+                "tool '{name}' is used by operation {first}{more} - give the operation another tool first (set_tool); nothing deleted"
+            )));
+        }
+        Ok(())
+    }
+
+    /// [`DeleteTool::new`] for callers without an interactive confirmation:
+    /// refuses a tool that an operation still uses, with the MCP `delete_tool`
+    /// refusal (#8862).
+    pub fn unused(world: &World, name: &str) -> Result<Self, CommandError> {
+        Self::refuse_if_used(world, name)?;
+        Self::new(world, name)
+    }
 }
 
 impl Command for DeleteTool {
